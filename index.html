@@ -23,12 +23,16 @@
     --muted: #5E6B78;
     --line: #D5DBE1;
     --ok: #167A6E;
+    --ok-bg: #DDF1EE;
     --low: #9A5B00;
     --low-bg: #FFEFCF;
     --out: #C2263B;
     --out-bg: #FBE3E6;
     --tab-on: #16202B;
     --tab-on-ink: #FFFFFF;
+    --btn: #167A6E;
+    --btn-ink: #FFFFFF;
+    --scrim: rgba(10, 16, 22, .55);
   }
   @media (prefers-color-scheme: dark) {
     :root {
@@ -40,23 +44,51 @@
       --muted: #93A1AF;
       --line: #2B3642;
       --ok: #4CC3B3;
+      --ok-bg: #123530;
       --low: #F2B24A;
       --low-bg: #3A2D12;
       --out: #FF7A8A;
       --out-bg: #3A1920;
       --tab-on: #E8EDF2;
       --tab-on-ink: #11161C;
+      --btn: #2FA597;
+      --btn-ink: #06201C;
+      --scrim: rgba(0, 0, 0, .6);
     }
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; }
+  [hidden] { display: none !important; }
   body {
     background: var(--bg);
     color: var(--ink);
     font-family: "Vazirmatn", system-ui, -apple-system, "Segoe UI", Tahoma, sans-serif;
     line-height: 1.6;
-    padding-bottom: env(safe-area-inset-bottom);
   }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  input { font: inherit; }
+  :focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
+
+  /* ---------- login ---------- */
+  #login { min-height: 100vh; display: grid; place-items: center; padding: 24px 20px; }
+  .login-card { width: 100%; max-width: 380px; }
+  .login-card img { width: 72px; height: 72px; border-radius: 18px; display: block; margin: 0 auto 14px; }
+  .login-card h1 { font-size: 22px; font-weight: 800; text-align: center; margin: 0 0 4px; }
+  .login-card p { text-align: center; color: var(--muted); margin: 0 0 22px; font-size: 14px; }
+  .field { display: block; margin-bottom: 12px; }
+  .field span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .field input {
+    width: 100%; padding: 12px 14px; font-size: 16px; direction: ltr; text-align: left;
+    color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .btn {
+    width: 100%; padding: 13px; font-weight: 600; font-size: 16px;
+    background: var(--btn); color: var(--btn-ink); border: 0; border-radius: 10px;
+  }
+  .btn:disabled { opacity: .55; cursor: default; }
+  .form-err { color: var(--out); font-size: 14px; min-height: 22px; margin: 4px 0 10px; }
+
+  /* ---------- header ---------- */
   header {
     position: sticky; top: 0; z-index: 5;
     background: var(--bg);
@@ -64,20 +96,18 @@
     border-bottom: 1px solid var(--line);
   }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  h1 { font-size: 20px; font-weight: 800; margin: 0; }
+  h2 { font-size: 20px; font-weight: 800; margin: 0; }
+  .right { display: flex; align-items: center; gap: 14px; }
   .live { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--out); }
   .live.on .dot { background: var(--ok); }
+  .link { background: none; border: 0; padding: 4px 2px; color: var(--muted); font-size: 13px; text-decoration: underline; }
   .search {
-    width: 100%; margin-top: 10px;
-    padding: 10px 14px; font: inherit; font-size: 15px;
-    color: var(--ink); background: var(--card);
-    border: 1px solid var(--line); border-radius: 10px;
+    width: 100%; margin-top: 10px; padding: 10px 14px; font-size: 15px;
+    color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 10px;
   }
-  .search:focus-visible, .tab:focus-visible { outline: 2px solid var(--ok); outline-offset: 2px; }
   .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
   .tab {
-    font: inherit; cursor: pointer;
     background: var(--card); color: var(--ink);
     border: 1px solid var(--line); border-radius: 10px;
     padding: 8px 6px; text-align: center;
@@ -87,7 +117,15 @@
   .tab[aria-pressed="true"] { background: var(--tab-on); border-color: var(--tab-on); }
   .tab[aria-pressed="true"] b { color: var(--tab-on-ink); }
   .tab[aria-pressed="true"] span { color: var(--tab-on-ink); opacity: .8; }
-  main { padding: 14px 16px 40px; display: grid; gap: 14px; }
+  .today {
+    margin-top: 10px; padding: 9px 12px; border-radius: 10px; font-size: 14px;
+    background: var(--ok-bg); color: var(--ok);
+    display: flex; justify-content: space-between; gap: 8px;
+  }
+  .today b { font-weight: 800; }
+
+  /* ---------- list ---------- */
+  main { padding: 14px 16px calc(150px + env(safe-area-inset-bottom)); display: grid; gap: 14px; }
   .product { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
   .phead { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
   .pname { font-size: 17px; font-weight: 800; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
@@ -95,7 +133,10 @@
   .ptotal { font-size: 13px; color: var(--muted); white-space: nowrap; }
   .ptotal b { font-size: 16px; color: var(--ink); }
   .sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
-  .chip { background: var(--chip); border-radius: 10px; overflow: hidden; text-align: center; border: 1px solid transparent; }
+  .chip {
+    position: relative; background: var(--chip); border-radius: 10px; overflow: hidden;
+    text-align: center; border: 1px solid transparent; padding: 0; width: 100%;
+  }
   .chip .size { font-size: 13px; font-weight: 600; padding: 3px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
   .chip .qty { font-size: 28px; font-weight: 800; line-height: 1.3; padding-top: 4px; }
   .chip .color { font-size: 12px; color: var(--muted); padding-bottom: 6px; display: flex; align-items: center; justify-content: center; gap: 5px; }
@@ -111,59 +152,245 @@
     100% { border-color: transparent; box-shadow: 0 0 0 0 transparent; }
   }
   @media (prefers-reduced-motion: reduce) { .chip.flash { animation: none; border-color: var(--ok); } }
+  .chip.pick { cursor: pointer; }
+  .chip.pick:active { transform: scale(.97); }
+  .chip.pick:disabled { cursor: default; transform: none; }
+  .chip.in-cart { border-color: var(--ok); box-shadow: 0 0 0 2px var(--ok); }
+  .badge {
+    position: absolute; top: 4px; inset-inline-start: 4px;
+    min-width: 22px; padding: 0 6px; border-radius: 11px;
+    background: var(--ok); color: var(--btn-ink); font-size: 13px; font-weight: 800; line-height: 22px;
+  }
   .msg { text-align: center; color: var(--muted); padding: 40px 16px; }
-  .msg.err { color: var(--out); direction: ltr; }
+  .msg.err { color: var(--out); }
+
+  /* ---------- bottom nav ---------- */
+  nav {
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 6;
+    display: grid; grid-template-columns: 1fr 1fr;
+    background: var(--card); border-top: 1px solid var(--line);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  nav button { background: none; border: 0; padding: 12px 8px; font-weight: 600; color: var(--muted); }
+  nav button[aria-current="page"] { color: var(--ink); box-shadow: inset 0 3px 0 var(--ok); }
+
+  /* ---------- cart ---------- */
+  #cartBar {
+    position: fixed; inset-inline: 12px; z-index: 6;
+    bottom: calc(58px + env(safe-area-inset-bottom));
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 14px; border-radius: 14px;
+    background: var(--btn); color: var(--btn-ink); border: 0;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, .25);
+  }
+  #cartBar .l { text-align: start; font-size: 13px; opacity: .9; }
+  #cartBar .l b { display: block; font-size: 17px; }
+  #cartBar .r { font-weight: 800; }
+  #scrim { position: fixed; inset: 0; z-index: 8; background: var(--scrim); }
+  #sheet {
+    position: fixed; inset-inline: 0; bottom: 0; z-index: 9; max-height: 85vh; overflow: auto;
+    background: var(--card); border-radius: 18px 18px 0 0;
+    padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+  }
+  #sheet h3 { margin: 0 0 12px; font-size: 18px; font-weight: 800; display: flex; justify-content: space-between; align-items: center; }
+  .x { background: none; border: 0; font-size: 22px; line-height: 1; padding: 4px 8px; color: var(--muted); }
+  .line { display: grid; grid-template-columns: 1fr auto; gap: 4px 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .line .nm { font-weight: 600; }
+  .line .sub { font-size: 13px; color: var(--muted); }
+  .line .pr { font-size: 14px; grid-column: 1; color: var(--muted); }
+  .stepper { grid-row: 1 / span 3; grid-column: 2; display: flex; align-items: center; gap: 4px; }
+  .stepper button {
+    width: 36px; height: 36px; border-radius: 10px; font-size: 20px; line-height: 1;
+    background: var(--chip); border: 1px solid var(--line);
+  }
+  .stepper span { min-width: 28px; text-align: center; font-weight: 800; font-size: 17px; }
+  .pay { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0; }
+  .pay button { padding: 10px; border-radius: 10px; background: var(--chip); border: 1px solid var(--line); font-weight: 600; }
+  .pay button[aria-pressed="true"] { background: var(--tab-on); color: var(--tab-on-ink); border-color: var(--tab-on); }
+  .total { display: flex; justify-content: space-between; font-size: 18px; font-weight: 800; margin: 6px 0 14px; }
+  #toast {
+    position: fixed; z-index: 20; inset-inline: 16px; top: calc(14px + env(safe-area-inset-top));
+    padding: 12px 14px; border-radius: 12px; font-weight: 600; text-align: center;
+    background: var(--tab-on); color: var(--tab-on-ink); box-shadow: 0 6px 20px rgba(0, 0, 0, .3);
+  }
+  #toast.bad { background: var(--out); color: #fff; }
 </style>
 </head>
 <body>
-<header>
-  <div class="top">
+
+<section id="login" hidden>
+  <div class="login-card">
+    <img src="icon-192.png" alt="">
     <h1>موجودی کفش</h1>
-    <div class="live" id="live"><span class="dot"></span><span id="liveText">در حال اتصال</span></div>
+    <p>برای دیدن موجودی و ثبت فروش وارد شو</p>
+    <label class="field"><span>ایمیل</span>
+      <input id="email" type="email" autocomplete="username" inputmode="email" autocapitalize="off">
+    </label>
+    <label class="field"><span>رمز عبور</span>
+      <input id="password" type="password" autocomplete="current-password">
+    </label>
+    <div class="form-err" id="loginErr" role="alert"></div>
+    <button class="btn" id="loginBtn">ورود</button>
   </div>
-  <input class="search" id="search" type="search" placeholder="جستجوی مدل یا برند" autocomplete="off">
-  <div class="tabs">
-    <button class="tab" data-f="all" aria-pressed="true"><b id="nAll">–</b><span>کل جفت‌ها</span></button>
-    <button class="tab" data-f="low" aria-pressed="false"><b id="nLow">–</b><span>کمبود</span></button>
-    <button class="tab" data-f="out" aria-pressed="false"><b id="nOut">–</b><span>تمام‌شده</span></button>
-  </div>
-</header>
-<main id="list"><div class="msg">در حال بارگذاری…</div></main>
+</section>
+
+<section id="app" hidden>
+  <header>
+    <div class="top">
+      <h2 id="title">موجودی کفش</h2>
+      <div class="right">
+        <div class="live" id="live"><span class="dot"></span><span id="liveText">در حال اتصال</span></div>
+        <button class="link" id="logout">خروج</button>
+      </div>
+    </div>
+    <input class="search" id="search" type="search" placeholder="جستجوی مدل یا برند" autocomplete="off">
+    <div class="tabs" id="invTabs">
+      <button class="tab" data-f="all" aria-pressed="true"><b id="nAll">–</b><span>کل جفت‌ها</span></button>
+      <button class="tab" data-f="low" aria-pressed="false"><b id="nLow">–</b><span>کمبود</span></button>
+      <button class="tab" data-f="out" aria-pressed="false"><b id="nOut">–</b><span>تمام‌شده</span></button>
+    </div>
+    <div class="today" id="todayBox" hidden>
+      <span>فروش امروز: <b id="todayCount">–</b> فروش</span>
+      <span><b id="todayTotal">–</b> <span id="cur1"></span></span>
+    </div>
+  </header>
+  <main id="list"><div class="msg">در حال بارگذاری…</div></main>
+</section>
+
+<button id="cartBar" hidden>
+  <span class="l"><b id="cartCount"></b>سبد فروش</span>
+  <span class="r"><span id="cartTotal"></span> <span id="cur2"></span></span>
+</button>
+
+<nav id="nav" hidden>
+  <button id="navInv" aria-current="page">موجودی</button>
+  <button id="navSale">فروش</button>
+</nav>
+
+<div id="scrim" hidden></div>
+<div id="sheet" hidden role="dialog" aria-modal="true" aria-label="سبد فروش"></div>
+<div id="toast" hidden role="status"></div>
 
 <script>
   // ===== تنظیمات =====
   const SUPABASE_URL = "https://efgjxfzhetfzqxlfqqms.supabase.co";
   const SUPABASE_KEY = "sb_publishable_P-eyxa1HX-6L7Y_YnUuERg_GrsAP39Y";
-  const LOW_LIMIT = 2; // موجودی این عدد یا کمتر = کمبود
+  const LOW_LIMIT = 2;          // موجودی این عدد یا کمتر = کمبود
+  const CURRENCY = "تومان";    // واحد قیمت (اگه ریال استفاده میکنی اینجا عوضش کن)
   // ====================
 
   const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-  const listEl = document.getElementById("list");
+  const $ = id => document.getElementById(id);
+  const nf = new Intl.NumberFormat("fa-IR");
   const faColor = {
     black: "مشکی", white: "سفید", red: "قرمز", blue: "آبی", gray: "طوسی", grey: "طوسی",
     brown: "قهوه‌ای", green: "سبز", navy: "سرمه‌ای", beige: "کرم", yellow: "زرد", pink: "صورتی", orange: "نارنجی"
   };
-  const nf = new Intl.NumberFormat("fa-IR");
 
+  function h(tag, props = {}, ...kids) {
+    const el = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") el.className = v;
+      else if (k === "text") el.textContent = v;
+      else if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+      else if (v !== false && v != null) el.setAttribute(k, v);
+    }
+    kids.flat().forEach(c => { if (c != null) el.append(c); });
+    return el;
+  }
+
+  // ---------- state ----------
   let products = [];
+  let view = "inv";                 // inv | sale
   let filter = "all";
-  let query = "";
+  const query = { inv: "", sale: "" };
   let lastQty = new Map();
   let changed = new Set();
+  const cart = new Map();           // variant_id -> qty
+  let payment = "cash";
+  let channel = null;
+  let signedIn = false;
+  let selling = false;
 
-  function status(q) { return q <= 0 ? "out" : q <= LOW_LIMIT ? "low" : "ok"; }
+  const variantIndex = () => {
+    const m = new Map();
+    products.forEach(p => p.variants.forEach(v => m.set(v.id, { v, p })));
+    return m;
+  };
+  const priceOf = (v, p) => (v.price ?? p.base_price) || 0;
+  const colorName = c => faColor[String(c).toLowerCase()] || c;
+  const status = q => (q <= 0 ? "out" : q <= LOW_LIMIT ? "low" : "ok");
 
+  function toast(text, bad = false) {
+    const t = $("toast");
+    t.textContent = text;
+    t.className = bad ? "bad" : "";
+    t.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => (t.hidden = true), 2600);
+  }
+
+  // ---------- auth ----------
+  function showLogin() {
+    signedIn = false;
+    $("login").hidden = false;
+    $("app").hidden = true;
+    $("nav").hidden = true;
+    $("cartBar").hidden = true;
+    closeSheet();
+    if (channel) { db.removeChannel(channel); channel = null; }
+    products = [];
+    cart.clear();
+    lastQty = new Map();
+  }
+
+  function showApp() {
+    signedIn = true;
+    $("login").hidden = true;
+    $("app").hidden = false;
+    $("nav").hidden = false;
+    $("cur1").textContent = CURRENCY;
+    $("cur2").textContent = CURRENCY;
+    startRealtime();
+    load();
+  }
+
+  async function doLogin() {
+    const email = $("email").value.trim();
+    const password = $("password").value;
+    $("loginErr").textContent = "";
+    if (!email || !password) { $("loginErr").textContent = "ایمیل و رمز را وارد کن."; return; }
+    $("loginBtn").disabled = true;
+    const { error } = await db.auth.signInWithPassword({ email, password });
+    $("loginBtn").disabled = false;
+    if (error) {
+      $("loginErr").textContent = /invalid/i.test(error.message)
+        ? "ایمیل یا رمز اشتباه است."
+        : "ورود انجام نشد: " + error.message;
+    }
+  }
+
+  $("loginBtn").addEventListener("click", doLogin);
+  $("password").addEventListener("keydown", e => { if (e.key === "Enter") doLogin(); });
+  $("logout").addEventListener("click", () => db.auth.signOut());
+
+  // تماس‌های دیگر Supabase را بیرون از خود callback انجام می‌دهیم (setTimeout)
+  db.auth.onAuthStateChange((event, session) => {
+    setTimeout(() => {
+      if (session) { if (!signedIn) showApp(); }
+      else showLogin();
+    }, 0);
+  });
+
+  // ---------- data ----------
   async function load() {
+    if (!signedIn) return;
     const { data, error } = await db
       .from("products")
-      .select("id,name,brand,variants(id,size,color,stock_qty)")
+      .select("id,name,brand,base_price,variants(id,size,color,barcode,price,stock_qty)")
       .order("name");
     if (error) {
-      listEl.innerHTML = "";
-      const d = document.createElement("div");
-      d.className = "msg err";
-      d.textContent = error.message;
-      listEl.appendChild(d);
+      $("list").replaceChildren(h("div", { class: "msg err", text: "خطا در دریافت اطلاعات: " + error.message }));
       return;
     }
     changed = new Set();
@@ -172,10 +399,70 @@
       lastQty.set(v.id, v.stock_qty);
     }));
     products = data;
+    // خط‌هایی از سبد که دیگر با موجودی جور نیستند را اصلاح کن
+    const idx = variantIndex();
+    for (const [id, q] of [...cart]) {
+      const e = idx.get(id);
+      if (!e || e.v.stock_qty <= 0) cart.delete(id);
+      else if (q > e.v.stock_qty) cart.set(id, e.v.stock_qty);
+    }
     render();
+    loadToday();
+  }
+
+  async function loadToday() {
+    const start = new Date(); start.setHours(0, 0, 0, 0);
+    const { data, error } = await db.from("sales").select("total").gte("created_at", start.toISOString());
+    if (error || !data) return;
+    $("todayCount").textContent = nf.format(data.length);
+    $("todayTotal").textContent = nf.format(data.reduce((s, r) => s + (r.total || 0), 0));
+  }
+
+  function startRealtime() {
+    if (channel) return;
+    channel = db.channel("stock")
+      .on("postgres_changes", { event: "*", schema: "public", table: "variants" }, () => load())
+      .subscribe(s => {
+        const on = s === "SUBSCRIBED";
+        $("live").classList.toggle("on", on);
+        $("liveText").textContent = on ? "زنده" : "قطع";
+      });
+  }
+
+  // ---------- render ----------
+  function chipEl(v, p) {
+    const s = status(v.stock_qty);
+    const inCart = cart.get(v.id) || 0;
+    const sw = h("span", { class: "sw" });
+    if (CSS.supports("color", v.color)) sw.style.background = v.color;
+    const body = [
+      h("div", { class: "size", text: "سایز " + nf.format(Number(v.size)) }),
+      h("div", { class: "qty", text: nf.format(v.stock_qty) }),
+      h("div", { class: "color" }, sw, h("span", { text: colorName(v.color) }))
+    ];
+    if (view === "sale") {
+      if (inCart) body.unshift(h("span", { class: "badge", text: nf.format(inCart) }));
+      return h("button", {
+        class: `chip pick ${s}${inCart ? " in-cart" : ""}`,
+        type: "button",
+        disabled: v.stock_qty <= 0,
+        "aria-label": `${p.name} سایز ${v.size} ${colorName(v.color)}، موجودی ${v.stock_qty}`,
+        onclick: () => addToCart(v.id)
+      }, body);
+    }
+    return h("div", { class: `chip ${s}${changed.has(v.id) ? " flash" : ""}` }, body);
   }
 
   function render() {
+    const isSale = view === "sale";
+    $("title").textContent = isSale ? "فروش" : "موجودی کفش";
+    $("invTabs").hidden = isSale;
+    $("todayBox").hidden = !isSale;
+    $("search").placeholder = isSale ? "جستجو یا بارکد را وارد کن" : "جستجوی مدل یا برند";
+    if ($("search").value !== query[view]) $("search").value = query[view];
+    if (isSale) { $("navInv").removeAttribute("aria-current"); $("navSale").setAttribute("aria-current", "page"); }
+    else { $("navSale").removeAttribute("aria-current"); $("navInv").setAttribute("aria-current", "page"); }
+
     let all = 0, low = 0, out = 0;
     products.forEach(p => p.variants.forEach(v => {
       all += v.stock_qty;
@@ -183,97 +470,163 @@
       if (s === "low") low++;
       if (s === "out") out++;
     }));
-    document.getElementById("nAll").textContent = nf.format(all);
-    document.getElementById("nLow").textContent = nf.format(low);
-    document.getElementById("nOut").textContent = nf.format(out);
+    $("nAll").textContent = nf.format(all);
+    $("nLow").textContent = nf.format(low);
+    $("nOut").textContent = nf.format(out);
+    document.querySelectorAll("#invTabs .tab").forEach(t => t.setAttribute("aria-pressed", String(t.dataset.f === filter)));
 
-    const q = query.trim().toLowerCase();
-    listEl.innerHTML = "";
+    const q = query[view].trim().toLowerCase();
+    const list = $("list");
+    list.replaceChildren();
     let shown = 0;
-
     products.forEach(p => {
-      if (q && !(`${p.name} ${p.brand || ""}`.toLowerCase().includes(q))) return;
-      const vs = p.variants
-        .filter(v => filter === "all" || status(v.stock_qty) === filter)
-        .sort((a, b) => a.size - b.size || a.color.localeCompare(b.color));
+      const nameHit = !q || `${p.name} ${p.brand || ""}`.toLowerCase().includes(q);
+      let vs = p.variants.slice();
+      if (!isSale && filter !== "all") vs = vs.filter(v => status(v.stock_qty) === filter);
+      if (q && !nameHit) vs = vs.filter(v => (v.barcode || "").toLowerCase() === q);
       if (!vs.length) return;
+      vs.sort((a, b) => a.size - b.size || String(a.color).localeCompare(b.color));
       shown++;
-
       const total = p.variants.reduce((s, v) => s + v.stock_qty, 0);
-      const card = document.createElement("section");
-      card.className = "product";
-
-      const head = document.createElement("div");
-      head.className = "phead";
-      const name = document.createElement("div");
-      name.className = "pname";
-      name.textContent = p.name;
-      if (p.brand) {
-        const b = document.createElement("span");
-        b.className = "pbrand";
-        b.textContent = p.brand;
-        name.appendChild(b);
-      }
-      const tot = document.createElement("div");
-      tot.className = "ptotal";
-      tot.innerHTML = "جمع: <b></b> جفت";
-      tot.querySelector("b").textContent = nf.format(total);
-      head.append(name, tot);
-
-      const grid = document.createElement("div");
-      grid.className = "sizes";
-      vs.forEach(v => {
-        const chip = document.createElement("div");
-        chip.className = "chip " + status(v.stock_qty) + (changed.has(v.id) ? " flash" : "");
-        const size = document.createElement("div");
-        size.className = "size";
-        size.textContent = "سایز " + nf.format(Number(v.size));
-        const qty = document.createElement("div");
-        qty.className = "qty";
-        qty.textContent = nf.format(v.stock_qty);
-        const color = document.createElement("div");
-        color.className = "color";
-        const sw = document.createElement("span");
-        sw.className = "sw";
-        if (CSS.supports("color", v.color)) sw.style.background = v.color;
-        const cn = document.createElement("span");
-        cn.textContent = faColor[v.color.toLowerCase()] || v.color;
-        color.append(sw, cn);
-        chip.append(size, qty, color);
-        grid.appendChild(chip);
-      });
-
-      card.append(head, grid);
-      listEl.appendChild(card);
+      const right = isSale
+        ? h("span", { text: nf.format(p.base_price) + " " + CURRENCY })
+        : [document.createTextNode("جمع: "), h("b", { text: nf.format(total) }), document.createTextNode(" جفت")];
+      list.append(h("section", { class: "product" },
+        h("div", { class: "phead" },
+          h("div", { class: "pname" }, h("span", { text: p.name }), p.brand ? h("span", { class: "pbrand", text: p.brand }) : null),
+          h("div", { class: "ptotal" }, right)),
+        h("div", { class: "sizes" }, vs.map(v => chipEl(v, p)))));
     });
-
     if (!shown) {
-      const d = document.createElement("div");
-      d.className = "msg";
-      d.textContent = filter === "all" && !q ? "هنوز کفشی ثبت نشده." : "موردی پیدا نشد.";
-      listEl.appendChild(d);
+      list.append(h("div", { class: "msg", text: !products.length ? "هنوز کفشی ثبت نشده." : "موردی پیدا نشد." }));
+    }
+    renderCartBar();
+  }
+
+  // ---------- cart ----------
+  function cartTotals() {
+    const idx = variantIndex();
+    let count = 0, total = 0;
+    for (const [id, q] of cart) {
+      const e = idx.get(id);
+      if (!e) continue;
+      count += q;
+      total += q * priceOf(e.v, e.p);
+    }
+    return { count, total };
+  }
+
+  function renderCartBar() {
+    const { count, total } = cartTotals();
+    const show = view === "sale" && count > 0 && signedIn;
+    $("cartBar").hidden = !show;
+    if (show) {
+      $("cartCount").textContent = nf.format(count) + " جفت";
+      $("cartTotal").textContent = nf.format(total);
     }
   }
 
-  function setLive(on) {
-    document.getElementById("live").classList.toggle("on", on);
-    document.getElementById("liveText").textContent = on ? "زنده" : "قطع";
+  function addToCart(id) {
+    const e = variantIndex().get(id);
+    if (!e) return;
+    const cur = cart.get(id) || 0;
+    if (cur + 1 > e.v.stock_qty) { toast("موجودی کافی نیست", true); return; }
+    cart.set(id, cur + 1);
+    render();
+    if (!$("sheet").hidden) renderSheet();
   }
 
-  document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () => {
+  function changeQty(id, delta) {
+    const e = variantIndex().get(id);
+    if (!e) return;
+    const next = (cart.get(id) || 0) + delta;
+    if (next <= 0) cart.delete(id);
+    else if (next > e.v.stock_qty) { toast("موجودی کافی نیست", true); return; }
+    else cart.set(id, next);
+    render();
+    if (cart.size === 0) closeSheet(); else renderSheet();
+  }
+
+  function renderSheet() {
+    const idx = variantIndex();
+    const { count, total } = cartTotals();
+    const lines = [];
+    for (const [id, q] of cart) {
+      const e = idx.get(id);
+      if (!e) continue;
+      const price = priceOf(e.v, e.p);
+      lines.push(h("div", { class: "line" },
+        h("div", { class: "nm", text: e.p.name }),
+        h("div", { class: "stepper" },
+          h("button", { type: "button", "aria-label": "کم کردن", text: "−", onclick: () => changeQty(id, -1) }),
+          h("span", { text: nf.format(q) }),
+          h("button", { type: "button", "aria-label": "اضافه کردن", text: "+", onclick: () => changeQty(id, 1) })),
+        h("div", { class: "sub", text: `سایز ${nf.format(Number(e.v.size))} · ${colorName(e.v.color)}` }),
+        h("div", { class: "pr", text: `${nf.format(q * price)} ${CURRENCY}` })));
+    }
+    $("sheet").replaceChildren(
+      h("h3", {}, h("span", { text: `سبد فروش (${nf.format(count)} جفت)` }), h("button", { class: "x", type: "button", "aria-label": "بستن", text: "✕", onclick: closeSheet })),
+      ...lines,
+      h("div", { class: "pay" },
+        h("button", { type: "button", "aria-pressed": String(payment === "cash"), text: "نقدی", onclick: () => { payment = "cash"; renderSheet(); } }),
+        h("button", { type: "button", "aria-pressed": String(payment === "card"), text: "کارت", onclick: () => { payment = "card"; renderSheet(); } })),
+      h("div", { class: "total" }, h("span", { text: "جمع کل" }), h("span", { text: `${nf.format(total)} ${CURRENCY}` })),
+      h("button", { class: "btn", id: "sellBtn", type: "button", text: selling ? "در حال ثبت…" : "ثبت فروش", disabled: selling, onclick: confirmSale }));
+  }
+
+  function openSheet() { renderSheet(); $("scrim").hidden = false; $("sheet").hidden = false; }
+  function closeSheet() { $("scrim").hidden = true; $("sheet").hidden = true; }
+
+  async function confirmSale() {
+    if (selling || cart.size === 0) return;
+    selling = true;
+    renderSheet();
+    const items = [...cart].map(([variant_id, qty]) => ({ variant_id, qty }));
+    const { error } = await db.rpc("create_sale", { p_items: items, p_payment: payment });
+    selling = false;
+    if (error) {
+      renderSheet();
+      toast(/not enough stock/i.test(error.message) ? "موجودی کافی نیست. سبد را بررسی کن." : "ثبت فروش انجام نشد: " + error.message, true);
+      load();
+      return;
+    }
+    cart.clear();
+    closeSheet();
+    toast("فروش ثبت شد");
+    await load();
+  }
+
+  // ---------- events ----------
+  $("cartBar").addEventListener("click", openSheet);
+  $("scrim").addEventListener("click", closeSheet);
+
+  $("navInv").addEventListener("click", () => { view = "inv"; render(); window.scrollTo(0, 0); });
+  $("navSale").addEventListener("click", () => { view = "sale"; render(); window.scrollTo(0, 0); });
+
+  document.querySelectorAll("#invTabs .tab").forEach(t => t.addEventListener("click", () => {
     filter = t.dataset.f;
-    document.querySelectorAll(".tab").forEach(x => x.setAttribute("aria-pressed", String(x === t)));
     changed = new Set();
     render();
   }));
-  document.getElementById("search").addEventListener("input", e => { query = e.target.value; changed = new Set(); render(); });
 
-  db.channel("stock")
-    .on("postgres_changes", { event: "*", schema: "public", table: "variants" }, () => load())
-    .subscribe(s => setLive(s === "SUBSCRIBED"));
+  $("search").addEventListener("input", e => { query[view] = e.target.value; changed = new Set(); render(); });
+  // اسکنر بارکد معمولا بعد از خوندن Enter میفرسته: اگه بارکد دقیق بود، مستقیم به سبد اضافه میشه
+  $("search").addEventListener("keydown", e => {
+    if (e.key !== "Enter" || view !== "sale") return;
+    const code = e.target.value.trim().toLowerCase();
+    if (!code) return;
+    for (const { v } of variantIndex().values()) {
+      if ((v.barcode || "").toLowerCase() === code) {
+        addToCart(v.id);
+        query.sale = "";
+        e.target.value = "";
+        render();
+        return;
+      }
+    }
+  });
 
   document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
-  load();
 </script>
 </body>
 </html>
