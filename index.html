@@ -167,11 +167,11 @@
   /* ---------- bottom nav ---------- */
   nav {
     position: fixed; inset-inline: 0; bottom: 0; z-index: 6;
-    display: grid; grid-template-columns: repeat(3, 1fr);
+    display: grid; grid-template-columns: repeat(4, 1fr);
     background: var(--card); border-top: 1px solid var(--line);
     padding-bottom: env(safe-area-inset-bottom);
   }
-  nav button { background: none; border: 0; padding: 12px 8px; font-weight: 600; color: var(--muted); }
+  nav button { background: none; border: 0; padding: 12px 4px; font-weight: 600; font-size: 14px; color: var(--muted); }
   nav button[aria-current="page"] { color: var(--ink); box-shadow: inset 0 3px 0 var(--ok); }
 
   /* ---------- cart ---------- */
@@ -244,6 +244,22 @@
   .mini.danger-text { border-color: var(--out); }
   .link.danger-text { display: block; margin: 16px auto 0; font-size: 14px; }
   .btn.danger { background: var(--out); color: #fff; }
+
+  /* ---------- تاریخچه فروش ---------- */
+  .tab.r { padding: 11px 6px; font-weight: 600; font-size: 14px; }
+  .dayhead { display: flex; justify-content: space-between; margin: 8px 2px 0; font-size: 14px; font-weight: 600; color: var(--muted); }
+  .sale-card { display: block; width: 100%; text-align: start; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
+  .sale-card.void { opacity: .6; }
+  .sc-top, .sc-bot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .sc-top { font-size: 13px; color: var(--muted); }
+  .sc-sum { margin: 6px 0; font-weight: 600; }
+  .sc-bot { font-size: 14px; color: var(--muted); }
+  .sc-bot b { color: var(--ink); font-size: 16px; }
+  .tag { padding: 1px 10px; border-radius: 10px; background: var(--ok-bg); color: var(--ok); font-size: 12px; font-weight: 600; }
+  .tag.bad { background: var(--out-bg); color: var(--out); }
+  .hl { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .hl .nm { font-weight: 600; }
+  .hl .sub { font-size: 13px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -284,6 +300,12 @@
       <span><b id="todayTotal">–</b> <span id="cur1"></span></span>
     </div>
     <div id="stockBar" hidden><button class="btn" id="newProduct">＋ کفش جدید</button></div>
+    <div class="tabs" id="histTabs" hidden>
+      <button class="tab r" data-r="today" aria-pressed="true">امروز</button>
+      <button class="tab r" data-r="7" aria-pressed="false">۷ روز</button>
+      <button class="tab r" data-r="30" aria-pressed="false">۳۰ روز</button>
+    </div>
+    <div class="today" id="histSummary" hidden><span id="hSumL"></span><span id="hSumR"></span></div>
   </header>
   <main id="list"><div class="msg">در حال بارگذاری…</div></main>
 </section>
@@ -297,6 +319,7 @@
   <button id="navInv" aria-current="page">موجودی</button>
   <button id="navSale">فروش</button>
   <button id="navStock">انبار</button>
+  <button id="navHist">تاریخچه</button>
 </nav>
 
 <div id="scrim" hidden></div>
@@ -335,7 +358,7 @@
   let products = [];
   let view = "inv";                 // inv | sale
   let filter = "all";
-  const query = { inv: "", sale: "", stock: "" };
+  const query = { inv: "", sale: "", stock: "", hist: "" };
   let lastQty = new Map();
   let changed = new Set();
   const cart = new Map();           // variant_id -> qty
@@ -448,7 +471,7 @@
 
   async function loadToday() {
     const start = new Date(); start.setHours(0, 0, 0, 0);
-    const { data, error } = await db.from("sales").select("total").gte("created_at", start.toISOString());
+    const { data, error } = await db.from("sales").select("total").is("voided_at", null).gte("created_at", start.toISOString());
     if (error || !data) return;
     $("todayCount").textContent = nf.format(data.length);
     $("todayTotal").textContent = nf.format(data.reduce((s, r) => s + (r.total || 0), 0));
@@ -458,6 +481,7 @@
     if (channel) return;
     channel = db.channel("stock")
       .on("postgres_changes", { event: "*", schema: "public", table: "variants" }, () => load())
+      .on("postgres_changes", { event: "*", schema: "public", table: "sales" }, () => { loadToday(); if (view === "hist") loadHist(); })
       .subscribe(s => {
         const on = s === "SUBSCRIBED";
         $("live").classList.toggle("on", on);
@@ -500,15 +524,20 @@
   function render() {
     const isSale = view === "sale";
     const isStock = view === "stock";
-    $("title").textContent = isSale ? "فروش" : isStock ? "انبار" : "موجودی کفش";
+    const isHist = view === "hist";
+    $("title").textContent = isSale ? "فروش" : isStock ? "انبار" : isHist ? "تاریخچه فروش" : "موجودی کفش";
     $("stockBar").hidden = !isStock;
-    $("invTabs").hidden = isSale;
+    $("search").hidden = isHist;
+    $("histTabs").hidden = !isHist;
+    $("histSummary").hidden = !isHist;
+    $("invTabs").hidden = isSale || isHist;
     $("todayBox").hidden = !isSale;
     $("search").placeholder = isSale ? "جستجو یا بارکد را وارد کن" : "جستجوی مدل یا برند";
     if ($("search").value !== query[view]) $("search").value = query[view];
-    [["navInv", "inv"], ["navSale", "sale"], ["navStock", "stock"]].forEach(([id, v]) => {
+    [["navInv", "inv"], ["navSale", "sale"], ["navStock", "stock"], ["navHist", "hist"]].forEach(([id, v]) => {
       if (view === v) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
     });
+    if (isHist) { renderHist(); return; }
 
     let all = 0, low = 0, out = 0;
     products.forEach(p => p.variants.forEach(v => {
@@ -637,6 +666,7 @@
     else if (sheetMode === "newproduct") renderNewProduct();
     else if (sheetMode === "addvariants") renderAddVariants();
     else if (sheetMode === "confirmdelete") renderConfirmDelete();
+    else if (sheetMode === "saledetail") renderSaleDetail();
   }
 
   async function confirmSale() {
@@ -674,6 +704,7 @@
     if (/duplicate|unique/i.test(m) && /barcode/i.test(m)) return "این بارکد قبلاً برای کفش دیگری ثبت شده.";
     if (/duplicate|unique/i.test(m)) return "این سایز و رنگ برای این مدل قبلاً ثبت شده.";
     if (/stock_qty_check|variants_stock_qty/i.test(m)) return "موجودی نمی‌تواند منفی شود.";
+    if (/already voided/i.test(m)) return "این فروش قبلاً لغو شده.";
     if (/login required|JWT/i.test(m)) return "دوباره وارد شو.";
     return m;
   }
@@ -886,6 +917,125 @@
     await load();
   }
 
+  // ---------- تاریخچه فروش و لغو فروش ----------
+  let histRange = "today";
+  let histSales = [];
+  let histLoaded = false;
+  let histErr = "";
+  let hs = null;     // فروش بازشده در پنجره جزئیات
+  const dtFmt = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short" });
+  const dayFmt = new Intl.DateTimeFormat("fa-IR", { weekday: "long", day: "numeric", month: "long" });
+  const timeFmt = new Intl.DateTimeFormat("fa-IR", { hour: "2-digit", minute: "2-digit" });
+  const payLabel = m => (m === "cash" ? "نقدی" : m === "card" ? "کارت" : (m || "—"));
+  const itemName = it => { const v = it.variants; const pr = v && v.products; return pr ? pr.name : "کفش حذف‌شده"; };
+  const salePairs = sl => (sl.sale_items || []).reduce((n, it) => n + it.qty, 0);
+
+  function histFrom() {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    if (histRange === "7") d.setDate(d.getDate() - 6);
+    if (histRange === "30") d.setDate(d.getDate() - 29);
+    return d;
+  }
+
+  async function loadHist() {
+    if (!signedIn) return;
+    const { data, error } = await db.from("sales")
+      .select("id,total,payment_method,created_at,voided_at,sale_items(qty,unit_price,variants(size,color,products(name,brand)))")
+      .gte("created_at", histFrom().toISOString())
+      .order("created_at", { ascending: false })
+      .limit(300);
+    histLoaded = true;
+    if (error) histErr = error.message; else { histErr = ""; histSales = data || []; }
+    if (view === "hist") render();
+  }
+
+  function renderHist() {
+    renderCartBar();
+    document.querySelectorAll("#histTabs .tab").forEach(t => t.setAttribute("aria-pressed", String(t.dataset.r === histRange)));
+    const live = histSales.filter(x => !x.voided_at);
+    $("hSumL").textContent = `${nf.format(live.length)} فروش · ${nf.format(live.reduce((n, x) => n + salePairs(x), 0))} جفت`;
+    $("hSumR").textContent = `${nf.format(live.reduce((n, x) => n + (x.total || 0), 0))} ${CURRENCY}`;
+    const list = $("list");
+    list.replaceChildren();
+    if (histErr) { list.append(h("div", { class: "msg err", text: "خطا: " + histErr })); return; }
+    if (!histLoaded) { list.append(h("div", { class: "msg", text: "در حال بارگذاری…" })); return; }
+    if (!histSales.length) { list.append(h("div", { class: "msg", text: "در این بازه فروشی ثبت نشده." })); return; }
+    let lastDay = "";
+    histSales.forEach(sl => {
+      const d = new Date(sl.created_at);
+      const key = d.toDateString();
+      if (key !== lastDay) {
+        lastDay = key;
+        const dayTotal = histSales
+          .filter(x => !x.voided_at && new Date(x.created_at).toDateString() === key)
+          .reduce((n, x) => n + (x.total || 0), 0);
+        list.append(h("div", { class: "dayhead" }, h("span", { text: dayFmt.format(d) }), h("span", { text: `${nf.format(dayTotal)} ${CURRENCY}` })));
+      }
+      const names = (sl.sale_items || []).map(itemName);
+      const shown = names.slice(0, 2).join("، ") + (names.length > 2 ? "…" : "");
+      list.append(h("button", { class: "sale-card" + (sl.voided_at ? " void" : ""), type: "button", onclick: () => openSaleDetail(sl.id) },
+        h("div", { class: "sc-top" },
+          h("span", { text: timeFmt.format(d) }),
+          h("span", { class: sl.voided_at ? "tag bad" : "tag", text: sl.voided_at ? "لغو شده" : payLabel(sl.payment_method) })),
+        h("div", { class: "sc-sum", text: shown || "—" }),
+        h("div", { class: "sc-bot" },
+          h("span", { text: `${nf.format(salePairs(sl))} جفت` }),
+          h("b", { text: `${nf.format(sl.total || 0)} ${CURRENCY}` }))));
+    });
+    if (histSales.length >= 300) list.append(h("div", { class: "msg", text: "فقط ۳۰۰ فروش آخر نشان داده می‌شود." }));
+  }
+
+  function openSaleDetail(id) {
+    if (!histSales.find(x => x.id === id)) return;
+    hs = { id, confirm: false };
+    showSheet("saledetail");
+  }
+
+  function renderSaleDetail() {
+    const sl = histSales.find(x => x.id === hs.id);
+    if (!sl) { closeSheet(); return; }
+    const lines = (sl.sale_items || []).map(it => {
+      const v = it.variants;
+      const sub = v
+        ? `سایز ${nf.format(Number(v.size))} · ${colorName(v.color)} · ${nf.format(it.qty)} × ${nf.format(it.unit_price)}`
+        : `${nf.format(it.qty)} × ${nf.format(it.unit_price)}`;
+      return h("div", { class: "hl" },
+        h("div", {}, h("div", { class: "nm", text: itemName(it) }), h("div", { class: "sub", text: sub })),
+        h("b", { text: nf.format(it.qty * it.unit_price) }));
+    });
+    const body = [
+      h("h3", {}, h("span", { text: "جزئیات فروش" }), xBtn()),
+      h("p", { class: "info", text: `${dtFmt.format(new Date(sl.created_at))} · ${payLabel(sl.payment_method)}` }),
+      ...lines,
+      h("div", { class: "total" }, h("span", { text: "جمع کل" }), h("span", { text: `${nf.format(sl.total || 0)} ${CURRENCY}` }))
+    ];
+    if (sl.voided_at) {
+      body.push(h("p", { class: "info danger-text", text: `این فروش لغو شده است (${dtFmt.format(new Date(sl.voided_at))}).` }));
+    } else if (!hs.confirm) {
+      body.push(h("button", { class: "btn sec danger-text", type: "button", text: "لغو این فروش", onclick: () => { hs.confirm = true; renderSaleDetail(); } }));
+    } else {
+      body.push(
+        h("p", { text: "با لغو فروش، کفش‌ها به موجودی انبار برمی‌گردند و این فروش از جمع فروش‌ها کم می‌شود." }),
+        h("div", { class: "form-err", id: "sheetErr", role: "alert" }),
+        h("button", { class: "btn danger", id: "saveBtn", type: "button", text: "بله، لغو شود", onclick: confirmVoid }),
+        h("button", { class: "btn sec", type: "button", text: "انصراف", onclick: () => { hs.confirm = false; renderSaleDetail(); } }));
+    }
+    $("sheet").replaceChildren(...body);
+  }
+
+  async function confirmVoid() {
+    if (saving) return;
+    sheetErr("");
+    setSaving(true, "", "در حال لغو…");
+    const { error } = await db.rpc("void_sale", { p_sale_id: hs.id });
+    if (error) { setSaving(false, "بله، لغو شود"); sheetErr(errText(error)); return; }
+    saving = false;
+    closeSheet();
+    toast("فروش لغو شد");
+    await Promise.all([loadHist(), load()]);
+  }
+
   // ---------- events ----------
   $("cartBar").addEventListener("click", openSheet);
   $("scrim").addEventListener("click", closeSheet);
@@ -894,6 +1044,13 @@
   $("navSale").addEventListener("click", () => { view = "sale"; render(); window.scrollTo(0, 0); });
   $("navStock").addEventListener("click", () => { view = "stock"; render(); window.scrollTo(0, 0); });
   $("newProduct").addEventListener("click", openNewProduct);
+  $("navHist").addEventListener("click", () => { view = "hist"; render(); window.scrollTo(0, 0); loadHist(); });
+  document.querySelectorAll("#histTabs .tab").forEach(t => t.addEventListener("click", () => {
+    histRange = t.dataset.r;
+    histLoaded = false;
+    render();
+    loadHist();
+  }));
 
   document.querySelectorAll("#invTabs .tab").forEach(t => t.addEventListener("click", () => {
     filter = t.dataset.f;
