@@ -239,6 +239,11 @@
   }
   .info { color: var(--muted); font-size: 14px; margin: 0 0 6px; }
   .after { text-align: center; font-weight: 600; margin: 6px 0 14px; }
+  .acts { display: flex; gap: 6px; justify-content: flex-end; flex-wrap: wrap; }
+  .danger-text { color: var(--out); }
+  .mini.danger-text { border-color: var(--out); }
+  .link.danger-text { display: block; margin: 16px auto 0; font-size: 14px; }
+  .btn.danger { background: var(--out); color: #fff; }
 </style>
 </head>
 <body>
@@ -417,6 +422,8 @@
     const { data, error } = await db
       .from("products")
       .select("id,name,brand,base_price,variants(id,size,color,barcode,price,stock_qty)")
+      .eq("active", true)
+      .eq("variants.active", true)
       .order("name");
     if (error) {
       $("list").replaceChildren(h("div", { class: "msg err", text: "خطا در دریافت اطلاعات: " + error.message }));
@@ -532,7 +539,9 @@
         ? h("span", { text: nf.format(p.base_price) + " " + CURRENCY })
         : [document.createTextNode("جمع: "), h("b", { text: nf.format(total) }), document.createTextNode(" جفت")];
       const extra = isStock
-        ? h("div", {}, h("button", { class: "mini", type: "button", text: "＋ سایز/رنگ", onclick: () => openAddVariants(p) }))
+        ? h("div", { class: "acts" },
+            h("button", { class: "mini", type: "button", text: "＋ سایز/رنگ", onclick: () => openAddVariants(p) }),
+            h("button", { class: "mini danger-text", type: "button", text: "حذف مدل", onclick: () => openDeleteProduct(p) }))
         : null;
       list.append(h("section", { class: "product" },
         h("div", { class: "phead" },
@@ -627,6 +636,7 @@
     else if (sheetMode === "restock") renderRestock();
     else if (sheetMode === "newproduct") renderNewProduct();
     else if (sheetMode === "addvariants") renderAddVariants();
+    else if (sheetMode === "confirmdelete") renderConfirmDelete();
   }
 
   async function confirmSale() {
@@ -713,10 +723,10 @@
   }
 
   const sheetErr = t => { const el = $("sheetErr"); if (el) el.textContent = t; };
-  function setSaving(on, label) {
+  function setSaving(on, label, busy = "در حال ذخیره…") {
     saving = on;
     const b = $("saveBtn");
-    if (b) { b.disabled = on; b.textContent = on ? "در حال ذخیره…" : label; }
+    if (b) { b.disabled = on; b.textContent = on ? busy : label; }
   }
 
   // --- کفش جدید ---
@@ -821,7 +831,8 @@
         h("button", { type: "button", "aria-label": "زیاد", text: "+", onclick: () => step(1) })),
       after,
       h("div", { class: "form-err", id: "sheetErr", role: "alert" }),
-      h("button", { class: "btn", id: "saveBtn", type: "button", text: "ثبت", onclick: saveRestock }));
+      h("button", { class: "btn", id: "saveBtn", type: "button", text: "ثبت", onclick: saveRestock }),
+      h("button", { class: "link danger-text", type: "button", text: "حذف این سایز/رنگ از انبار", onclick: () => openDeleteVariant(v, rs.p) }));
   }
   async function saveRestock() {
     if (saving) return;
@@ -837,6 +848,41 @@
     saving = false;
     closeSheet();
     toast("ثبت شد");
+    await load();
+  }
+
+  // --- حذف از انبار (بایگانی؛ سابقه فروش‌ها می‌ماند) ---
+  let del = null;
+  function openDeleteVariant(v, p) {
+    del = { kind: "variant", id: v.id, qty: v.stock_qty, title: `${p.name} · سایز ${nf.format(Number(v.size))} · ${colorName(v.color)}` };
+    showSheet("confirmdelete");
+  }
+  function openDeleteProduct(p) {
+    del = { kind: "product", id: p.id, qty: p.variants.reduce((s, v) => s + v.stock_qty, 0), title: p.name };
+    showSheet("confirmdelete");
+  }
+  function renderConfirmDelete() {
+    const what = del.kind === "product" ? "این مدل با همه سایزها و رنگ‌هایش" : "این سایز/رنگ";
+    $("sheet").replaceChildren(
+      h("h3", {}, h("span", { text: "حذف از انبار" }), xBtn()),
+      h("p", { class: "info", text: del.title }),
+      h("p", { text: `${what} از انبار و همه صفحه‌ها حذف می‌شود.` + (del.qty > 0 ? ` ${nf.format(del.qty)} جفت موجودی هم صفر می‌شود.` : "") }),
+      h("p", { class: "info", text: "سابقه فروش‌های قبلی حفظ می‌شود." }),
+      h("div", { class: "form-err", id: "sheetErr", role: "alert" }),
+      h("button", { class: "btn danger", id: "saveBtn", type: "button", text: "بله، حذف شود", onclick: confirmDelete }),
+      h("button", { class: "btn sec", type: "button", text: "انصراف", onclick: closeSheet }));
+  }
+  async function confirmDelete() {
+    if (saving) return;
+    sheetErr("");
+    setSaving(true, "", "در حال حذف…");
+    const { error } = del.kind === "product"
+      ? await db.rpc("archive_product", { p_product_id: del.id })
+      : await db.rpc("archive_variant", { p_variant_id: del.id });
+    if (error) { setSaving(false, "بله، حذف شود"); sheetErr(errText(error)); return; }
+    saving = false;
+    closeSheet();
+    toast("حذف شد");
     await load();
   }
 
