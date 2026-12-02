@@ -167,7 +167,7 @@
   /* ---------- bottom nav ---------- */
   nav {
     position: fixed; inset-inline: 0; bottom: 0; z-index: 6;
-    display: grid; grid-template-columns: 1fr 1fr;
+    display: grid; grid-template-columns: repeat(3, 1fr);
     background: var(--card); border-top: 1px solid var(--line);
     padding-bottom: env(safe-area-inset-bottom);
   }
@@ -214,6 +214,31 @@
     background: var(--tab-on); color: var(--tab-on-ink); box-shadow: 0 6px 20px rgba(0, 0, 0, .3);
   }
   #toast.bad { background: var(--out); color: #fff; }
+
+  /* ---------- انبار ---------- */
+  #stockBar { margin-top: 10px; }
+  .mini { margin-top: 6px; padding: 4px 10px; font-size: 12px; border-radius: 8px; background: none; border: 1px solid var(--line); color: var(--muted); }
+  .ptotal { text-align: end; }
+  .btn.sec { background: var(--chip); color: var(--ink); border: 1px solid var(--line); margin-bottom: 6px; }
+  .sf { display: block; margin-bottom: 10px; }
+  .sf span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .sf input, .sf select {
+    width: 100%; padding: 11px 12px; font-size: 16px;
+    color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 10px;
+  }
+  .vrow { border: 1px solid var(--line); border-radius: 12px; padding: 10px 10px 4px; margin-bottom: 10px; background: var(--chip); }
+  .vgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .seg3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+  .seg3 button { padding: 10px 4px; border-radius: 10px; background: var(--chip); border: 1px solid var(--line); font-weight: 600; font-size: 13px; }
+  .seg3 button[aria-pressed="true"] { background: var(--tab-on); color: var(--tab-on-ink); border-color: var(--tab-on); }
+  .qtyrow { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 8px 0; }
+  .qtyrow button { width: 44px; height: 44px; border-radius: 12px; font-size: 22px; background: var(--chip); border: 1px solid var(--line); }
+  .qtyrow input {
+    width: 90px; text-align: center; font-size: 24px; font-weight: 800; padding: 8px;
+    color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+  }
+  .info { color: var(--muted); font-size: 14px; margin: 0 0 6px; }
+  .after { text-align: center; font-weight: 600; margin: 6px 0 14px; }
 </style>
 </head>
 <body>
@@ -253,6 +278,7 @@
       <span>فروش امروز: <b id="todayCount">–</b> فروش</span>
       <span><b id="todayTotal">–</b> <span id="cur1"></span></span>
     </div>
+    <div id="stockBar" hidden><button class="btn" id="newProduct">＋ کفش جدید</button></div>
   </header>
   <main id="list"><div class="msg">در حال بارگذاری…</div></main>
 </section>
@@ -265,6 +291,7 @@
 <nav id="nav" hidden>
   <button id="navInv" aria-current="page">موجودی</button>
   <button id="navSale">فروش</button>
+  <button id="navStock">انبار</button>
 </nav>
 
 <div id="scrim" hidden></div>
@@ -303,7 +330,7 @@
   let products = [];
   let view = "inv";                 // inv | sale
   let filter = "all";
-  const query = { inv: "", sale: "" };
+  const query = { inv: "", sale: "", stock: "" };
   let lastQty = new Map();
   let changed = new Set();
   const cart = new Map();           // variant_id -> qty
@@ -311,6 +338,8 @@
   let channel = null;
   let signedIn = false;
   let selling = false;
+  let sheetMode = null;             // cart | restock | newproduct | addvariants
+  let saving = false;
 
   const variantIndex = () => {
     const m = new Map();
@@ -450,18 +479,29 @@
         onclick: () => addToCart(v.id)
       }, body);
     }
+    if (view === "stock") {
+      return h("button", {
+        class: `chip pick ${s}${changed.has(v.id) ? " flash" : ""}`,
+        type: "button",
+        "aria-label": `${p.name} سایز ${v.size} ${colorName(v.color)}، موجودی ${v.stock_qty}. ثبت در انبار`,
+        onclick: () => openRestock(v, p)
+      }, body);
+    }
     return h("div", { class: `chip ${s}${changed.has(v.id) ? " flash" : ""}` }, body);
   }
 
   function render() {
     const isSale = view === "sale";
-    $("title").textContent = isSale ? "فروش" : "موجودی کفش";
+    const isStock = view === "stock";
+    $("title").textContent = isSale ? "فروش" : isStock ? "انبار" : "موجودی کفش";
+    $("stockBar").hidden = !isStock;
     $("invTabs").hidden = isSale;
     $("todayBox").hidden = !isSale;
     $("search").placeholder = isSale ? "جستجو یا بارکد را وارد کن" : "جستجوی مدل یا برند";
     if ($("search").value !== query[view]) $("search").value = query[view];
-    if (isSale) { $("navInv").removeAttribute("aria-current"); $("navSale").setAttribute("aria-current", "page"); }
-    else { $("navSale").removeAttribute("aria-current"); $("navInv").setAttribute("aria-current", "page"); }
+    [["navInv", "inv"], ["navSale", "sale"], ["navStock", "stock"]].forEach(([id, v]) => {
+      if (view === v) $(id).setAttribute("aria-current", "page"); else $(id).removeAttribute("aria-current");
+    });
 
     let all = 0, low = 0, out = 0;
     products.forEach(p => p.variants.forEach(v => {
@@ -484,18 +524,23 @@
       let vs = p.variants.slice();
       if (!isSale && filter !== "all") vs = vs.filter(v => status(v.stock_qty) === filter);
       if (q && !nameHit) vs = vs.filter(v => (v.barcode || "").toLowerCase() === q);
-      if (!vs.length) return;
+      if (!vs.length && !(isStock && filter === "all")) return;
       vs.sort((a, b) => a.size - b.size || String(a.color).localeCompare(b.color));
       shown++;
       const total = p.variants.reduce((s, v) => s + v.stock_qty, 0);
       const right = isSale
         ? h("span", { text: nf.format(p.base_price) + " " + CURRENCY })
         : [document.createTextNode("جمع: "), h("b", { text: nf.format(total) }), document.createTextNode(" جفت")];
+      const extra = isStock
+        ? h("div", {}, h("button", { class: "mini", type: "button", text: "＋ سایز/رنگ", onclick: () => openAddVariants(p) }))
+        : null;
       list.append(h("section", { class: "product" },
         h("div", { class: "phead" },
           h("div", { class: "pname" }, h("span", { text: p.name }), p.brand ? h("span", { class: "pbrand", text: p.brand }) : null),
-          h("div", { class: "ptotal" }, right)),
-        h("div", { class: "sizes" }, vs.map(v => chipEl(v, p)))));
+          h("div", { class: "ptotal" }, right, extra)),
+        vs.length
+          ? h("div", { class: "sizes" }, vs.map(v => chipEl(v, p)))
+          : h("div", { class: "msg", text: "هنوز سایزی ثبت نشده." })));
     });
     if (!shown) {
       list.append(h("div", { class: "msg", text: !products.length ? "هنوز کفشی ثبت نشده." : "موردی پیدا نشد." }));
@@ -533,7 +578,7 @@
     if (cur + 1 > e.v.stock_qty) { toast("موجودی کافی نیست", true); return; }
     cart.set(id, cur + 1);
     render();
-    if (!$("sheet").hidden) renderSheet();
+    if (sheetMode === "cart") renderSheet();
   }
 
   function changeQty(id, delta) {
@@ -544,7 +589,7 @@
     else if (next > e.v.stock_qty) { toast("موجودی کافی نیست", true); return; }
     else cart.set(id, next);
     render();
-    if (cart.size === 0) closeSheet(); else renderSheet();
+    if (cart.size === 0) closeSheet(); else if (sheetMode === "cart") renderSheet();
   }
 
   function renderSheet() {
@@ -574,8 +619,15 @@
       h("button", { class: "btn", id: "sellBtn", type: "button", text: selling ? "در حال ثبت…" : "ثبت فروش", disabled: selling, onclick: confirmSale }));
   }
 
-  function openSheet() { renderSheet(); $("scrim").hidden = false; $("sheet").hidden = false; }
-  function closeSheet() { $("scrim").hidden = true; $("sheet").hidden = true; }
+  function showSheet(mode) { sheetMode = mode; renderCurrentSheet(); $("scrim").hidden = false; $("sheet").hidden = false; $("sheet").scrollTop = 0; }
+  function openSheet() { showSheet("cart"); }
+  function closeSheet() { sheetMode = null; $("scrim").hidden = true; $("sheet").hidden = true; }
+  function renderCurrentSheet() {
+    if (sheetMode === "cart") renderSheet();
+    else if (sheetMode === "restock") renderRestock();
+    else if (sheetMode === "newproduct") renderNewProduct();
+    else if (sheetMode === "addvariants") renderAddVariants();
+  }
 
   async function confirmSale() {
     if (selling || cart.size === 0) return;
@@ -596,12 +648,206 @@
     await load();
   }
 
+  // ---------- انبار: کفش جدید، سایز/رنگ جدید، شارژ و اصلاح موجودی ----------
+  const COLORS = [["black", "مشکی"], ["white", "سفید"], ["gray", "طوسی"], ["navy", "سرمه‌ای"], ["blue", "آبی"], ["red", "قرمز"],
+                  ["brown", "قهوه‌ای"], ["beige", "کرم"], ["green", "سبز"], ["yellow", "زرد"], ["pink", "صورتی"], ["orange", "نارنجی"]];
+
+  // ارقام فارسی و عربی را به انگلیسی تبدیل می‌کند تا هر کیبوردی کار کند
+  const toEn = s => String(s ?? "")
+    .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d))
+    .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+  const num = s => { const t = toEn(s).replace(/[,٬\s]/g, ""); return t === "" ? NaN : Number(t); };
+  const xBtn = () => h("button", { class: "x", type: "button", "aria-label": "بستن", text: "✕", onclick: closeSheet });
+
+  function errText(e) {
+    const m = (e && e.message) || String(e);
+    if (/duplicate|unique/i.test(m) && /barcode/i.test(m)) return "این بارکد قبلاً برای کفش دیگری ثبت شده.";
+    if (/duplicate|unique/i.test(m)) return "این سایز و رنگ برای این مدل قبلاً ثبت شده.";
+    if (/stock_qty_check|variants_stock_qty/i.test(m)) return "موجودی نمی‌تواند منفی شود.";
+    if (/login required|JWT/i.test(m)) return "دوباره وارد شو.";
+    return m;
+  }
+
+  const newRow = () => ({ size: "", color: "black", other: "", qty: "", barcode: "" });
+
+  function rowsEditor(rows, rerender) {
+    return rows.map((r, i) => {
+      const colorSel = h("select", { "aria-label": "رنگ", onchange: e => { r.color = e.target.value; rerender(); } },
+        ...COLORS.map(([val, label]) => h("option", { value: val, text: label, selected: r.color === val ? "" : false })),
+        h("option", { value: "__other", text: "دیگر…", selected: r.color === "__other" ? "" : false }));
+      return h("div", { class: "vrow" },
+        h("div", { class: "vgrid" },
+          h("label", { class: "sf" }, h("span", { text: "سایز" }),
+            h("input", { inputmode: "decimal", placeholder: "مثلاً ۴۱", value: r.size, oninput: e => (r.size = e.target.value) })),
+          h("label", { class: "sf" }, h("span", { text: "رنگ" }), colorSel)),
+        r.color === "__other"
+          ? h("label", { class: "sf" }, h("span", { text: "نام رنگ (انگلیسی بهتر است، مثل purple)" }),
+              h("input", { value: r.other, oninput: e => (r.other = e.target.value) }))
+          : null,
+        h("div", { class: "vgrid" },
+          h("label", { class: "sf" }, h("span", { text: "تعداد موجودی" }),
+            h("input", { inputmode: "numeric", placeholder: "۰", value: r.qty, oninput: e => (r.qty = e.target.value) })),
+          h("label", { class: "sf" }, h("span", { text: "بارکد (اختیاری)" }),
+            h("input", { value: r.barcode, oninput: e => (r.barcode = e.target.value) }))),
+        rows.length > 1
+          ? h("button", { class: "link", type: "button", text: "حذف این ردیف", onclick: () => { rows.splice(i, 1); rerender(); } })
+          : null);
+    });
+  }
+
+  function collectRows(rows) {
+    const out = [], seen = new Set();
+    for (const r of rows) {
+      const size = num(r.size);
+      if (!(size > 0)) return { error: "سایز هر ردیف را درست وارد کن." };
+      const color = (r.color === "__other" ? r.other : r.color).trim().toLowerCase();
+      if (!color) return { error: "رنگ را مشخص کن." };
+      const qty = r.qty === "" ? 0 : num(r.qty);
+      if (!Number.isInteger(qty) || qty < 0) return { error: "تعداد باید عدد صحیح و حداقل صفر باشد." };
+      const key = size + "|" + color;
+      if (seen.has(key)) return { error: "سایز و رنگ تکراری در ردیف‌ها هست." };
+      seen.add(key);
+      out.push({ size, color, qty, barcode: r.barcode.trim() });
+    }
+    return { rows: out };
+  }
+
+  const sheetErr = t => { const el = $("sheetErr"); if (el) el.textContent = t; };
+  function setSaving(on, label) {
+    saving = on;
+    const b = $("saveBtn");
+    if (b) { b.disabled = on; b.textContent = on ? "در حال ذخیره…" : label; }
+  }
+
+  // --- کفش جدید ---
+  let np = null;
+  function openNewProduct() { np = { name: "", brand: "", price: "", rows: [newRow()] }; showSheet("newproduct"); }
+  function renderNewProduct() {
+    $("sheet").replaceChildren(
+      h("h3", {}, h("span", { text: "کفش جدید" }), xBtn()),
+      h("label", { class: "sf" }, h("span", { text: "نام مدل" }),
+        h("input", { dir: "auto", value: np.name, oninput: e => (np.name = e.target.value) })),
+      h("label", { class: "sf" }, h("span", { text: "برند (اختیاری)" }),
+        h("input", { dir: "auto", value: np.brand, oninput: e => (np.brand = e.target.value) })),
+      h("label", { class: "sf" }, h("span", { text: `قیمت فروش (${CURRENCY})` }),
+        h("input", { inputmode: "numeric", value: np.price, oninput: e => (np.price = e.target.value) })),
+      h("p", { class: "info", text: "سایزها و رنگ‌ها" }),
+      ...rowsEditor(np.rows, renderNewProduct),
+      h("button", { class: "btn sec", type: "button", text: "＋ ردیف دیگر", onclick: () => { np.rows.push(newRow()); renderNewProduct(); } }),
+      h("div", { class: "form-err", id: "sheetErr", role: "alert" }),
+      h("button", { class: "btn", id: "saveBtn", type: "button", text: "ذخیره کفش", onclick: saveNewProduct }));
+  }
+  async function saveNewProduct() {
+    if (saving) return;
+    const name = np.name.trim();
+    const price = num(np.price);
+    if (!name) return sheetErr("نام مدل را بنویس.");
+    if (!Number.isInteger(price) || price < 0) return sheetErr("قیمت را درست وارد کن (فقط عدد).");
+    const c = collectRows(np.rows);
+    if (c.error) return sheetErr(c.error);
+    sheetErr("");
+    setSaving(true);
+    const { error } = await db.rpc("add_product", {
+      p_name: name, p_brand: np.brand.trim(), p_category: "", p_base_price: price, p_variants: c.rows
+    });
+    if (error) { setSaving(false, "ذخیره کفش"); sheetErr(errText(error)); return; }
+    saving = false;
+    closeSheet();
+    toast("کفش اضافه شد");
+    await load();
+  }
+
+  // --- سایز/رنگ جدید برای مدل موجود ---
+  let av = null;
+  function openAddVariants(p) { av = { id: p.id, name: p.name, rows: [newRow()] }; showSheet("addvariants"); }
+  function renderAddVariants() {
+    $("sheet").replaceChildren(
+      h("h3", {}, h("span", { text: "سایز/رنگ جدید" }), xBtn()),
+      h("p", { class: "info", text: av.name }),
+      ...rowsEditor(av.rows, renderAddVariants),
+      h("button", { class: "btn sec", type: "button", text: "＋ ردیف دیگر", onclick: () => { av.rows.push(newRow()); renderAddVariants(); } }),
+      h("div", { class: "form-err", id: "sheetErr", role: "alert" }),
+      h("button", { class: "btn", id: "saveBtn", type: "button", text: "ذخیره", onclick: saveAddVariants }));
+  }
+  async function saveAddVariants() {
+    if (saving) return;
+    const c = collectRows(av.rows);
+    if (c.error) return sheetErr(c.error);
+    sheetErr("");
+    setSaving(true);
+    const { error } = await db.rpc("add_variants", { p_product_id: av.id, p_variants: c.rows });
+    if (error) { setSaving(false, "ذخیره"); sheetErr(errText(error)); return; }
+    saving = false;
+    closeSheet();
+    toast("اضافه شد");
+    await load();
+  }
+
+  // --- شارژ و اصلاح موجودی ---
+  let rs = null;
+  function openRestock(v, p) { rs = { id: v.id, p, type: "purchase", qty: "1" }; showSheet("restock"); }
+  const rsVariant = () => (variantIndex().get(rs.id) || {}).v;
+  function rsDelta() {
+    const q = num(rs.qty);
+    if (!Number.isInteger(q) || q <= 0) return NaN;
+    return rs.type === "adjust" ? -q : q;
+  }
+  function renderRestock() {
+    const v = rsVariant();
+    if (!v) { closeSheet(); return; }
+    const after = h("div", { class: "after" });
+    const upd = () => {
+      const d = rsDelta();
+      after.textContent = Number.isNaN(d) ? "تعداد را درست وارد کن" : `موجودی بعد از ثبت: ${nf.format(v.stock_qty + d)}`;
+    };
+    const qtyInput = h("input", { inputmode: "numeric", value: rs.qty, "aria-label": "تعداد", oninput: e => { rs.qty = e.target.value; upd(); } });
+    const step = d => {
+      const q = num(rs.qty);
+      rs.qty = String(Math.max(1, (Number.isInteger(q) ? q : 0) + d));
+      qtyInput.value = rs.qty;
+      upd();
+    };
+    upd();
+    $("sheet").replaceChildren(
+      h("h3", {}, h("span", { text: "ثبت در انبار" }), xBtn()),
+      h("p", { class: "info", text: rs.p.name }),
+      h("p", { class: "info", text: `سایز ${nf.format(Number(v.size))} · ${colorName(v.color)} · موجودی فعلی: ${nf.format(v.stock_qty)}` }),
+      h("div", { class: "seg3" },
+        ...[["purchase", "خرید جدید ＋"], ["return", "برگشت از مشتری ＋"], ["adjust", "اصلاح/کسری −"]].map(([t, label]) =>
+          h("button", { type: "button", "aria-pressed": String(rs.type === t), text: label, onclick: () => { rs.type = t; renderRestock(); } }))),
+      h("div", { class: "qtyrow" },
+        h("button", { type: "button", "aria-label": "کم", text: "−", onclick: () => step(-1) }),
+        qtyInput,
+        h("button", { type: "button", "aria-label": "زیاد", text: "+", onclick: () => step(1) })),
+      after,
+      h("div", { class: "form-err", id: "sheetErr", role: "alert" }),
+      h("button", { class: "btn", id: "saveBtn", type: "button", text: "ثبت", onclick: saveRestock }));
+  }
+  async function saveRestock() {
+    if (saving) return;
+    const v = rsVariant();
+    const d = rsDelta();
+    if (!v) return;
+    if (Number.isNaN(d)) return sheetErr("تعداد باید عدد صحیح و بزرگ‌تر از صفر باشد.");
+    if (v.stock_qty + d < 0) return sheetErr("موجودی نمی‌تواند منفی شود.");
+    sheetErr("");
+    setSaving(true);
+    const { error } = await db.rpc("adjust_stock", { p_variant_id: v.id, p_qty: d, p_type: rs.type });
+    if (error) { setSaving(false, "ثبت"); sheetErr(errText(error)); return; }
+    saving = false;
+    closeSheet();
+    toast("ثبت شد");
+    await load();
+  }
+
   // ---------- events ----------
   $("cartBar").addEventListener("click", openSheet);
   $("scrim").addEventListener("click", closeSheet);
 
   $("navInv").addEventListener("click", () => { view = "inv"; render(); window.scrollTo(0, 0); });
   $("navSale").addEventListener("click", () => { view = "sale"; render(); window.scrollTo(0, 0); });
+  $("navStock").addEventListener("click", () => { view = "stock"; render(); window.scrollTo(0, 0); });
+  $("newProduct").addEventListener("click", openNewProduct);
 
   document.querySelectorAll("#invTabs .tab").forEach(t => t.addEventListener("click", () => {
     filter = t.dataset.f;
