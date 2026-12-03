@@ -132,7 +132,23 @@
   .pbrand { font-size: 13px; color: var(--muted); font-weight: 400; }
   .ptotal { font-size: 13px; color: var(--muted); white-space: nowrap; }
   .ptotal b { font-size: 16px; color: var(--ink); }
-  .sizes { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 8px; }
+  .sizes { display: grid; gap: 10px; }
+  .color-group {
+    display: grid; grid-template-columns: minmax(76px, .8fr) minmax(0, 3fr);
+    gap: 8px; align-items: stretch;
+  }
+  .color-label {
+    min-height: 76px; padding: 8px 5px; border: 1px solid var(--line);
+    border-radius: 10px; background: var(--chip); display: flex;
+    flex-direction: column; align-items: center; justify-content: center;
+    gap: 7px; text-align: center; font-size: 13px; font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .color-label .sw { width: 14px; height: 14px; flex: 0 0 14px; }
+  .size-list {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr));
+    gap: 7px; min-width: 0;
+  }
   .chip {
     position: relative; background: var(--chip); border-radius: 10px; overflow: hidden;
     text-align: center; border: 1px solid transparent; padding: 0; width: 100%;
@@ -280,8 +296,10 @@
     border: 3px solid #4CC3B3; border-radius: 16px; pointer-events: none;
     box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .4);
   }
-  .scan-top { position: absolute; top: calc(14px + env(safe-area-inset-top)); inset-inline: 14px; display: flex; justify-content: flex-end; }
-  .scan-top .btn { width: auto; padding: 10px 22px; margin: 0; }
+  .scan-top { position: absolute; top: calc(14px + env(safe-area-inset-top)); inset-inline: 14px; display: flex; justify-content: space-between; gap: 8px; }
+  .scan-tools { display: flex; gap: 8px; flex-wrap: wrap; }
+  .scan-top .btn { width: auto; padding: 10px 16px; margin: 0; }
+  .scan-photo { position: absolute; inset-inline: 14px; top: 62%; width: auto; margin: 0; }
   .scan-msg {
     position: absolute; bottom: calc(28px + env(safe-area-inset-bottom)); inset-inline: 14px;
     padding: 12px 14px; border-radius: 12px; background: rgba(0, 0, 0, .75); color: #fff;
@@ -390,7 +408,16 @@
 <div id="scanner" hidden role="dialog" aria-modal="true" aria-label="اسکن بارکد">
   <video id="scanVideo" playsinline muted></video>
   <div class="scan-frame"></div>
-  <div class="scan-top"><button class="btn sec" id="scanClose" type="button">بستن</button></div>
+  <div class="scan-top">
+    <div class="scan-tools">
+      <button class="btn sec" id="scanZoomOut" type="button" hidden>− زوم</button>
+      <button class="btn sec" id="scanZoomIn" type="button" hidden>＋ زوم</button>
+      <button class="btn sec" id="scanTorch" type="button" hidden>فلاش</button>
+    </div>
+    <button class="btn sec" id="scanClose" type="button">بستن</button>
+  </div>
+  <button class="btn scan-photo" id="scanPhoto" type="button">📷 عکس بگیر (برای بارکد ریز)</button>
+  <input type="file" id="scanFile" accept="image/*" capture="environment" hidden>
   <div class="scan-pick" id="scanPick" hidden></div>
   <div class="scan-msg" id="scanMsg" role="status"></div>
 </div>
@@ -575,8 +602,7 @@
     if (CSS.supports("color", v.color)) sw.style.background = v.color;
     const body = [
       h("div", { class: "size", text: "سایز " + nf.format(Number(v.size)) }),
-      h("div", { class: "qty", text: nf.format(v.stock_qty) }),
-      h("div", { class: "color" }, sw, h("span", { text: colorName(v.color) }))
+      h("div", { class: "qty", text: nf.format(v.stock_qty) })
     ];
     if (view === "sale") {
       if (inCart) body.unshift(h("span", { class: "badge", text: nf.format(inCart) }));
@@ -597,6 +623,31 @@
       }, body);
     }
     return h("div", { class: `chip ${s}${changed.has(v.id) ? " flash" : ""}` }, body);
+  }
+
+  // نمایش هر رنگ در یک ردیف و سایزهای همان رنگ در کادرهای جداگانه
+  function renderColorGroups(variants, p) {
+    const groups = new Map();
+    variants.forEach(v => {
+      const key = String(v.color ?? "").trim().toLowerCase();
+      if (!groups.has(key)) groups.set(key, { color: v.color, variants: [] });
+      groups.get(key).variants.push(v);
+    });
+
+    const rows = [...groups.values()].sort((a, b) =>
+      colorName(a.color).localeCompare(colorName(b.color), "fa")
+    );
+
+    return h("div", { class: "sizes" }, rows.map(group => {
+      const sw = h("span", { class: "sw" });
+      if (CSS.supports("color", String(group.color))) sw.style.background = group.color;
+
+      group.variants.sort((a, b) => Number(a.size) - Number(b.size));
+      return h("div", { class: "color-group" },
+        h("div", { class: "color-label" }, sw, h("span", { text: colorName(group.color) })),
+        h("div", { class: "size-list" }, group.variants.map(v => chipEl(v, p)))
+      );
+    }));
   }
 
   // تعداد سایزهایی که کم‌موجود یا تمام‌شده‌اند، کنار تب «موجودی» دیده می‌شود
@@ -666,7 +717,7 @@
           h("div", { class: "pname" }, h("span", { text: p.name }), p.brand ? h("span", { class: "pbrand", text: p.brand }) : null),
           h("div", { class: "ptotal" }, right, extra)),
         vs.length
-          ? h("div", { class: "sizes" }, vs.map(v => chipEl(v, p)))
+          ? renderColorGroups(vs, p)
           : h("div", { class: "msg", text: "هنوز سایزی ثبت نشده." })));
     });
     if (!shown) {
@@ -1246,37 +1297,95 @@
         const el = document.createElement("script");
         el.src = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js";
         el.onload = resolve;
-        el.onerror = () => reject(new Error("zxing load failed"));
+        el.onerror = () => { zxingLoading = null; reject(new Error("zxing load failed")); };
         document.head.append(el);
       });
     }
     return zxingLoading;
   }
 
-  // روش جایگزین برای مرورگرهایی که BarcodeDetector ندارند
-  function makeZXingDetect(video) {
-    const Z = window.ZXing;
-    const reader = new Z.MultiFormatReader();
-    const hints = new Map();
-    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS, [
-      Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E,
-      Z.BarcodeFormat.CODE_128, Z.BarcodeFormat.CODE_39, Z.BarcodeFormat.ITF
-    ]);
-    hints.set(Z.DecodeHintType.TRY_HARDER, true);
-    reader.setHints(hints);
+  const BD_FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "code_93", "itf", "codabar"];
+
+  // خواننده‌ی بارکد با دو موتور: اول BarcodeDetector خود مرورگر، اگر نخواند ZXing (برای بارکدهای ریز و فشرده بهتر است)
+  async function makeReader() {
+    let bd = null;
+    if ("BarcodeDetector" in window) {
+      try {
+        let formats = BD_FORMATS;
+        try {
+          const supported = await BarcodeDetector.getSupportedFormats();
+          formats = BD_FORMATS.filter(f => supported.includes(f));
+        } catch (e) { /* با فهرست کامل ادامه می‌دهیم */ }
+        bd = formats.length ? new BarcodeDetector({ formats }) : new BarcodeDetector();
+      } catch (e) { bd = null; }
+    }
+    if (bd) loadZXing().catch(() => {});      // در پس‌زمینه برای موتور دوم
+    else await loadZXing();                    // موتور اصلی همین است
+
     const canvas = document.createElement("canvas");
-    return async () => {
-      if (!video.videoWidth) return null;
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      canvas.getContext("2d").drawImage(video, 0, 0);
-      const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)));
-      try { return reader.decode(bitmap).getText(); } catch (e) { return null; }
+    let zx = null;
+    const zxing = src => {
+      const Z = window.ZXing;
+      if (!Z) return null;
+      if (!zx) {
+        const reader = new Z.MultiFormatReader();
+        const hints = new Map();
+        const fm = Z.BarcodeFormat;
+        hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,
+          [fm.CODE_128, fm.CODE_39, fm.CODE_93, fm.EAN_13, fm.EAN_8, fm.UPC_A, fm.UPC_E, fm.ITF, fm.CODABAR].filter(Boolean));
+        hints.set(Z.DecodeHintType.TRY_HARDER, true);
+        reader.setHints(hints);
+        zx = reader;
+      }
+      const w = src.videoWidth || src.naturalWidth || src.width;
+      const hgt = src.videoHeight || src.naturalHeight || src.height;
+      if (!w || !hgt) return null;
+      const k = Math.min(1, 2000 / w);        // عکس خیلی بزرگ را کوچک می‌کنیم تا کند نشود
+      canvas.width = Math.round(w * k);
+      canvas.height = Math.round(hgt * k);
+      canvas.getContext("2d").drawImage(src, 0, 0, canvas.width, canvas.height);
+      try {
+        return zx.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)))).getText();
+      } catch (e) { return null; }
+    };
+    return {
+      engine: bd ? "BarcodeDetector + ZXing" : "ZXing",
+      async read(src) {
+        let err = null;
+        if (bd) {
+          try { const r = await bd.detect(src); if (r.length) return { code: r[0].rawValue }; } catch (e) { err = e; }
+        }
+        const t = zxing(src);
+        return t ? { code: t } : { code: null, err };
+      }
     };
   }
 
-  // onCode(code) باید { msg, close } برگرداند: msg در پایین صفحه نشان داده می‌شود
-  async function openScanner(onCode, { continuous = true, hint = "بارکد را داخل کادر بگیر" } = {}) {
+  function setupScanControls(track) {
+    const caps = (track && track.getCapabilities) ? track.getCapabilities() : {};
+    scan.zoomCaps = caps.zoom || null;
+    scan.zoom = caps.zoom ? caps.zoom.min : 1;
+    scan.torch = false;
+    $("scanZoomIn").hidden = !caps.zoom;
+    $("scanZoomOut").hidden = !caps.zoom;
+    $("scanTorch").hidden = !caps.torch;
+  }
+  async function stepZoom(dir) {
+    if (!scan || !scan.zoomCaps) return;
+    const { min, max, step } = scan.zoomCaps;
+    const delta = Math.max(step || 0, (max - min) / 6, 0.5);
+    scan.zoom = Math.min(max, Math.max(min, scan.zoom + dir * delta));
+    try { await scan.track.applyConstraints({ advanced: [{ zoom: scan.zoom }] }); } catch (e) { /* پشتیبانی نمی‌شود */ }
+  }
+  async function toggleTorch() {
+    if (!scan) return;
+    scan.torch = !scan.torch;
+    try { await scan.track.applyConstraints({ advanced: [{ torch: scan.torch }] }); }
+    catch (e) { scan.torch = false; toast("فلاش در این گوشی کار نکرد", true); }
+  }
+
+  // onCode(code) باید { msg, close, pick } برگرداند: msg در پایین صفحه نشان داده می‌شود
+  async function openScanner(onCode, { continuous = true, hint = "بارکد را بزرگ و افقی داخل کادر بگیر" } = {}) {
     if (scan || scanOpening) return;
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       toast("این مرورگر دوربین را پشتیبانی نمی‌کند. بارکد را تایپ کن.", true);
@@ -1287,7 +1396,7 @@
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
           audio: false
         });
       } catch (e) {
@@ -1299,21 +1408,19 @@
       const video = $("scanVideo");
       video.srcObject = stream;
       await video.play().catch(() => {});
+      const track = stream.getVideoTracks()[0];
 
-      let detect;
+      // فوکوس خودکار پیوسته برای بارکدهای ریز
       try {
-        if ("BarcodeDetector" in window) {
-          let formats = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "itf", "codabar"];
-          try {
-            const supported = await BarcodeDetector.getSupportedFormats();
-            formats = formats.filter(f => supported.includes(f));
-          } catch (e) { /* ادامه با پیش‌فرض */ }
-          const detector = formats.length ? new BarcodeDetector({ formats }) : new BarcodeDetector();
-          detect = async () => { const r = await detector.detect(video); return r.length ? r[0].rawValue : null; };
-        } else {
-          await loadZXing();
-          detect = makeZXingDetect(video);
+        const caps = (track.getCapabilities && track.getCapabilities()) || {};
+        if (caps.focusMode && caps.focusMode.includes("continuous")) {
+          await track.applyConstraints({ advanced: [{ focusMode: "continuous" }] });
         }
+      } catch (e) { /* مهم نیست */ }
+
+      let reader;
+      try {
+        reader = await makeReader();
       } catch (e) {
         stream.getTracks().forEach(t => t.stop());
         video.srcObject = null;
@@ -1321,8 +1428,10 @@
         return;
       }
 
-      scan = { stream, detect, onCode, continuous, running: true, last: "", lastAt: 0 };
-      $("scanMsg").textContent = hint;
+      scan = { stream, track, reader, video, onCode, continuous, running: true, paused: false, last: "", lastAt: 0, errCount: 0, photoPending: false };
+      setupScanControls(track);
+      $("scanMsg").textContent = `${hint} (${reader.engine})`;
+      $("scanPhoto").hidden = false;
       $("scanner").hidden = false;
       document.body.style.overflow = "hidden";
       scanTick();
@@ -1333,13 +1442,15 @@
 
   async function scanTick() {
     if (!scan || !scan.running) return;
-    if (!scan.paused) {
-      try {
-        const code = await scan.detect();
-        if (code) handleScanned(code);
-      } catch (e) { /* فریمی که بارکد ندارد */ }
+    if (!scan.paused && scan.video.readyState >= 2) {
+      const r = await scan.reader.read(scan.video);
+      if (scan && r.code) handleScanned(r.code);
+      else if (scan && r.err) {
+        scan.errCount += 1;
+        if (scan.errCount === 8) $("scanMsg").textContent = "خطای اسکن: " + (r.err.message || r.err.name);
+      }
     }
-    if (scan && scan.running) setTimeout(scanTick, 150);
+    if (scan && scan.running) setTimeout(scanTick, 120);
   }
 
   function handleScanned(raw) {
@@ -1356,12 +1467,34 @@
     if (!scan.continuous || res.close) closeScanner();
   }
 
+  // عکس گرفتن با دوربین خود گوشی و خواندن بارکد از روی عکس (برای بارکدهای ریز بهتر جواب می‌دهد)
+  async function scanFromPhoto(file) {
+    if (!scan || !file) { if (scan) scan.photoPending = false; return; }
+    scan.paused = true;
+    $("scanMsg").textContent = "در حال خواندن عکس…";
+    try {
+      const bmp = await createImageBitmap(file);
+      const r = await scan.reader.read(bmp);
+      if (bmp.close) bmp.close();
+      if (!scan) return;
+      if (r.code) { scan.last = ""; scan.lastAt = 0; handleScanned(r.code); }
+      else $("scanMsg").textContent = "بارکد توی عکس پیدا نشد. نزدیک‌تر، صاف و با نور بیشتر عکس بگیر.";
+    } catch (e) {
+      if (scan) $("scanMsg").textContent = "عکس خوانده نشد: " + (e.message || e.name);
+    }
+    if (scan) {
+      scan.photoPending = false;
+      if ($("scanPick").hidden) { scan.paused = false; scan.video.play().catch(() => {}); }
+    }
+  }
+
   function closeScanner() {
     if (!scan) return;
     scan.running = false;
     scan.stream.getTracks().forEach(t => t.stop());
     $("scanVideo").srcObject = null;
     $("scanPick").hidden = true;
+    $("scanPhoto").hidden = false;
     $("scanner").hidden = true;
     document.body.style.overflow = "";
     scan = null;
@@ -1371,6 +1504,7 @@
   function showScanPick(pick) {
     if (!scan) return;
     scan.paused = true;
+    $("scanPhoto").hidden = true;
     $("scanPick").replaceChildren(
       h("h4", { text: pick.title }),
       h("div", { class: "pick-grid" }, pick.options.map(o =>
@@ -1388,6 +1522,7 @@
   }
   function hideScanPick() {
     $("scanPick").hidden = true;
+    $("scanPhoto").hidden = false;
     if (scan) scan.paused = false;
   }
 
@@ -1477,7 +1612,17 @@
     else openScanner(scanForInfo, { hint: "برای دیدن موجودی، بارکد را اسکن کن" });
   });
   $("scanClose").addEventListener("click", closeScanner);
-  document.addEventListener("visibilitychange", () => { if (document.hidden) closeScanner(); });
+  $("scanZoomIn").addEventListener("click", () => stepZoom(1));
+  $("scanZoomOut").addEventListener("click", () => stepZoom(-1));
+  $("scanTorch").addEventListener("click", toggleTorch);
+  $("scanPhoto").addEventListener("click", () => { if (scan) { scan.photoPending = true; $("scanFile").click(); } });
+  $("scanFile").addEventListener("change", e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = "";
+    scanFromPhoto(f);
+  });
+  // وقتی برنامه‌ی دوربین گوشی باز است، اسکنر را نبند
+  document.addEventListener("visibilitychange", () => { if (document.hidden && scan && !scan.photoPending) closeScanner(); });
   $("navHist").addEventListener("click", () => { view = "hist"; render(); window.scrollTo(0, 0); loadHist(); });
   document.querySelectorAll("#histTabs .tab").forEach(t => t.addEventListener("click", () => {
     histRange = t.dataset.r;
