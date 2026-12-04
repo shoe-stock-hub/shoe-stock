@@ -870,6 +870,46 @@
     };
   }
 
+  // ساخت ردیف‌های متوالی سایز؛ ردیف‌های موجود و اطلاعات رنگ/بارکد حفظ می‌شوند.
+  function sizeRangeEditor(formState, rows, rerender) {
+    return h("div", { class: "size-range" },
+      h("p", { class: "info", text: "ساخت خودکار سایزها (هر بار یک سایز افزایش پیدا می‌کند)" }),
+      h("div", { class: "vgrid" },
+        h("label", { class: "sf" }, h("span", { text: "از سایز" }),
+          h("input", { inputmode: "decimal", placeholder: "مثلاً ۳۸", value: formState.rangeStart, oninput: e => (formState.rangeStart = e.target.value) })),
+        h("label", { class: "sf" }, h("span", { text: "تا سایز" }),
+          h("input", { inputmode: "decimal", placeholder: "مثلاً ۴۴", value: formState.rangeEnd, oninput: e => (formState.rangeEnd = e.target.value) }))),
+      h("button", { class: "btn sec", type: "button", text: "＋ ساخت ردیف‌های سایز", onclick: () => {
+        const start = num(formState.rangeStart), end = num(formState.rangeEnd);
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start <= 0 || end <= 0)
+          return sheetErr("سایز شروع و پایان را به‌صورت عدد صحیح وارد کن.");
+        if (end < start) return sheetErr("سایز پایان باید مساوی یا بزرگ‌تر از سایز شروع باشد.");
+        if (end - start + 1 > 100) return sheetErr("در هر مرحله حداکثر ۱۰۰ ردیف می‌توان ساخت.");
+        const template = rows[rows.length - 1] || newRow();
+        // ردیف خالی اولیه در فرم کفش جدید با اولین سایز بازه جایگزین می‌شود.
+        if (rows.length === 1 && !(num(rows[0].size) > 0)) rows.length = 0;
+        const color = (template.color === "__other" ? template.other : template.color).trim().toLowerCase();
+        let added = 0;
+        for (let size = start; size <= end; size++) {
+          const exists = rows.some(r => num(r.size) === size &&
+            (r.color === "__other" ? r.other : r.color).trim().toLowerCase() === color);
+          if (exists) continue;
+          const row = newRow(template);
+          row.size = String(size);
+          row.qty = "";
+          rows.push(row);
+          added++;
+        }
+        formState.rangeStart = "";
+        formState.rangeEnd = "";
+        sheetErr("");
+        if (added) toast(`${nf.format(added)} ردیف سایز ساخته شد`);
+        else toast("این سایزها با همین رنگ از قبل وجود دارند.");
+        rerender();
+      } })
+    );
+  }
+
   function rowsEditor(rows, rerender, productId = null) {
     return rows.map((r, i) => {
       const colorSel = h("select", { "aria-label": "رنگ", onchange: e => { r.color = e.target.value; rerender(); } },
@@ -930,7 +970,7 @@
 
   // --- کفش جدید ---
   let np = null;
-  function openNewProduct() { np = { name: "", brand: "", price: "", rows: [newRow()] }; showSheet("newproduct"); }
+  function openNewProduct() { np = { name: "", brand: "", price: "", rangeStart: "", rangeEnd: "", rows: [newRow()] }; showSheet("newproduct"); }
   function renderNewProduct() {
     $("sheet").replaceChildren(
       h("h3", {}, h("span", { text: "کفش جدید" }), xBtn()),
@@ -941,6 +981,7 @@
       h("label", { class: "sf" }, h("span", { text: `قیمت فروش (${CURRENCY})` }),
         h("input", { inputmode: "numeric", value: np.price, oninput: e => (np.price = e.target.value) })),
       h("p", { class: "info", text: "بارکد جعبه برای همه سایزهای یک رنگ یکسان است. یک بار اسکن کن؛ ردیف بعدی خودش پر می‌شود." }),
+      sizeRangeEditor(np, np.rows, renderNewProduct),
       ...rowsEditor(np.rows, renderNewProduct, null),
       h("button", { class: "btn sec", type: "button", text: "＋ ردیف دیگر", onclick: () => { np.rows.push(newRow(np.rows[np.rows.length - 1])); renderNewProduct(); } }),
       h("div", { class: "form-err", id: "sheetErr", role: "alert" }),
@@ -968,11 +1009,12 @@
 
   // --- سایز/رنگ جدید برای مدل موجود ---
   let av = null;
-  function openAddVariants(p) { av = { id: p.id, name: p.name, rows: [rowFromProduct(p)] }; showSheet("addvariants"); }
+  function openAddVariants(p) { av = { id: p.id, name: p.name, rangeStart: "", rangeEnd: "", rows: [rowFromProduct(p)] }; showSheet("addvariants"); }
   function renderAddVariants() {
     $("sheet").replaceChildren(
       h("h3", {}, h("span", { text: "سایز/رنگ جدید" }), xBtn()),
       h("p", { class: "info", text: av.name }),
+      sizeRangeEditor(av, av.rows, renderAddVariants),
       ...rowsEditor(av.rows, renderAddVariants, av.id),
       h("button", { class: "btn sec", type: "button", text: "＋ ردیف دیگر", onclick: () => { av.rows.push(newRow(av.rows[av.rows.length - 1])); renderAddVariants(); } }),
       h("div", { class: "form-err", id: "sheetErr", role: "alert" }),
