@@ -1385,10 +1385,20 @@
       const k = Math.min(1, 2000 / w);        // عکس خیلی بزرگ را کوچک می‌کنیم تا کند نشود
       canvas.width = Math.round(w * k);
       canvas.height = Math.round(hgt * k);
-      canvas.getContext("2d").drawImage(src, 0, 0, canvas.width, canvas.height);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
       try {
-        return zx.decode(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.HTMLCanvasElementLuminanceSource(canvas)))).getText();
-      } catch (e) { return null; }
+        // RGBLuminanceSource جزو خود @zxing/library است؛
+        // HTMLCanvasElementLuminanceSource در این بسته وجود ندارد.
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const luminance = new Z.RGBLuminanceSource(pixels.data, canvas.width, canvas.height);
+        const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(luminance));
+        return zx.decode(bitmap).getText();
+      } catch (e) {
+        // نبودن بارکد در یک فریم طبیعی است؛ فریم بعدی دوباره بررسی می‌شود.
+        return null;
+      }
     };
     return {
       engine: bd ? "BarcodeDetector + ZXing" : "ZXing",
@@ -1472,7 +1482,7 @@
 
       scan = { stream, track, reader, video, onCode, continuous, running: true, paused: false, last: "", lastAt: 0, errCount: 0, photoPending: false };
       setupScanControls(track);
-      $("scanMsg").textContent = `${hint} (${reader.engine})`;
+      $("scanMsg").textContent = `${hint} — دوربین آماده است؛ بارکد را داخل کادر نگه دار`;
       $("scanPhoto").hidden = false;
       $("scanner").hidden = false;
       document.body.style.overflow = "hidden";
