@@ -1364,6 +1364,174 @@
   const BD_FORMATS = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128", "code_39", "code_93", "itf", "codabar"];
 
   // خواننده‌ی بارکد با دو موتور: اول BarcodeDetector خود مرورگر، اگر نخواند ZXing (برای بارکدهای ریز و فشرده بهتر است)
+  // ---- Code 128 decoder (start)
+// ---- Code 128 decoder (tolerant to hairline print defects), pure JS ----
+const C128_PAT = ["212222","222122","222221","121223","121322","131222","122213","122312","132212","221213","221312","231212","112232","122132","122231","113222","123122","123221","223211","221132","221231","213212","223112","312131","311222","321122","321221","312212","322112","322211","212123","212321","232121","111323","131123","131321","112313","132113","132311","211313","231113","231311","112133","112331","132131","113123","113321","133121","313121","211331","231131","213113","213311","213131","311123","311321","331121","312113","312311","332111","314111","221411","431111","111224","111422","121124","121421","141122","141221","112214","112412","122114","122411","142112","142211","241211","221114","413111","241112","134111","111242","121142","121241","114212","124112","124211","411212","421112","421211","212141","214121","412121","111143","111341","131141","114113","114311","411113","411311","113141","114131","311141","411131","211412","211214","211232","2331112"];
+const C128_E2E = C128_PAT.map(p => { const a = [...p].map(Number); return [a[0]+a[1], a[1]+a[2], a[2]+a[3], a[3]+a[4], a[4]+a[5]]; });
+
+function c128Match(w, i) {
+  // w[i..i+5]: bar,space,bar,space,bar,space (widths in px)
+  const e0=w[i], e1=w[i+1], e2=w[i+2], e3=w[i+3], e4=w[i+4], e5=w[i+5];
+  const T = e0+e1+e2+e3+e4+e5;
+  if (T < 6) return null;
+  const m = T / 11;
+  const d = [(e0+e1)/m, (e1+e2)/m, (e2+e3)/m, (e3+e4)/m, (e4+e5)/m];
+  let best = -1, bestErr = 1e9;
+  for (let v = 0; v < 107; v++) {
+    const p = C128_E2E[v];
+    let err = 0, mx = 0;
+    for (let k = 0; k < 5; k++) { const x = Math.abs(d[k]-p[k]); err += x; if (x > mx) mx = x; }
+    if (mx > 0.95) continue;
+    if (err < bestErr) { bestErr = err; best = v; }
+  }
+  return best < 0 || bestErr > 2.2 ? null : { v: best, err: bestErr };
+}
+
+function c128Text(vals) {
+  const start = vals[0];
+  let set = start === 103 ? "A" : start === 104 ? "B" : "C";
+  let out = "", shift = false;
+  for (let k = 1; k < vals.length - 1; k++) {
+    const v = vals[k];
+    const cur = shift ? (set === "A" ? "B" : "A") : set;
+    shift = false;
+    if (cur === "C") {
+      if (v < 100) out += (v < 10 ? "0" : "") + v;
+      else if (v === 100) set = "B";
+      else if (v === 101) set = "A";
+    } else {
+      if (v <= 95) {
+        if (cur === "A") { if (v < 64) out += String.fromCharCode(v + 32); }
+        else out += String.fromCharCode(v + 32);
+      } else if (v === 98) shift = true;
+      else if (v === 99) set = "C";
+      else if (v === 100 && cur === "A") set = "B";
+      else if (v === 101 && cur === "B") set = "A";
+    }
+  }
+  return out;
+}
+
+function c128FromRuns(w) {
+  // w: widths of alternating runs, w[0] is a BLACK bar
+  const n = w.length;
+  for (let i = 0; i + 13 < n; i += 2) {
+    const s = c128Match(w, i);
+    if (!s || s.v < 103 || s.v > 105) continue;
+    const vals = [s.v];
+    let j = i + 6, ok = false;
+    while (j + 6 < n + 0 && vals.length < 64) {
+      const m = c128Match(w, j);
+      if (!m) break;
+      if (m.v === 106) { ok = true; break; }
+      if (m.v >= 103) break;
+      vals.push(m.v);
+      j += 6;
+    }
+    if (!ok || vals.length < 3) continue;
+    let sum = vals[0];
+    for (let k = 1; k < vals.length - 1; k++) sum += vals[k] * k;
+    if (sum % 103 !== vals[vals.length - 1]) continue;
+    const text = c128Text(vals);
+    if (text) return text;
+  }
+  return null;
+}
+
+function c128MergeTiny(runs, minW) {
+  // runs: [{c,w}] ; remove interior runs thinner than minW by merging with neighbours
+  const out = [];
+  for (const r of runs) {
+    if (out.length >= 2 && out[out.length - 1].w < minW) {
+      const mid = out.pop();            // tiny run
+      const prev = out.pop();           // same colour as r
+      out.push({ c: prev.c, w: prev.w + mid.w + r.w });
+    } else out.push({ c: r.c, w: r.w });
+  }
+  return out;
+}
+
+function c128FromRow(row, W, thrMode, k) {
+  let lo = 255, hi = 0;
+  // percentile-ish min/max
+  const hist = new Uint32Array(256);
+  for (let x = 0; x < W; x++) hist[row[x]]++;
+  let acc = 0, p5 = 0, p95 = 255;
+  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= W * 0.05) { p5 = v; break; } }
+  acc = 0;
+  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc >= W * 0.05) { p95 = v; break; } }
+  if (p95 - p5 < 40) return null;
+  let thrArr = null, thr = 0;
+  if (thrMode === "adapt") {
+    // local mean threshold (window ~ W/8)
+    const win = Math.max(15, Math.round(W / 8)) | 1, half = win >> 1;
+    thrArr = new Float32Array(W);
+    let s = 0; const pre = new Float64Array(W + 1);
+    for (let x = 0; x < W; x++) pre[x + 1] = pre[x] + row[x];
+    for (let x = 0; x < W; x++) {
+      const a = Math.max(0, x - half), b = Math.min(W, x + half + 1);
+      thrArr[x] = (pre[b] - pre[a]) / (b - a) * 0.92;
+    }
+  } else thr = p5 + (p95 - p5) * (thrMode === "lo" ? 0.35 : thrMode === "hi" ? 0.65 : 0.5);
+  const runs = [];
+  let cur = (thrArr ? row[0] < thrArr[0] : row[0] < thr) ? 1 : 0, w = 1;
+  for (let x = 1; x < W; x++) {
+    const c = (thrArr ? row[x] < thrArr[x] : row[x] < thr) ? 1 : 0;
+    if (c === cur) w++; else { runs.push({ c: cur, w }); cur = c; w = 1; }
+  }
+  runs.push({ c: cur, w });
+  for (const minW0 of [1.2, 2.2, 3.4]) {
+    const minW = minW0 * (k || 1);
+    let rr = c128MergeTiny(runs, minW);
+    // drop leading white
+    while (rr.length && rr[0].c === 0) rr.shift();
+    while (rr.length && rr[rr.length - 1].c === 0) rr.pop();
+    if (rr.length < 20) continue;
+    const w1 = rr.map(r => r.w);
+    let t = c128FromRuns(w1);
+    if (t) return t;
+    // reversed (upside-down barcode): last run is black bar too
+    t = c128FromRuns(w1.slice().reverse());
+    if (t) return t;
+  }
+  return null;
+}
+
+// gray: Uint8ClampedArray/Uint8Array (W*H). Scans many (optionally slanted) lines, each averaged over 3 neighbouring samples.
+// slopes: list of tan(angle); 0 = horizontal.
+function c128Decode(gray, W, H, slopes) {
+  slopes = slopes || [0];
+  const k = W <= 1400 ? 3 : W <= 2400 ? 2 : 1;      // upsample so thin bars get sub-pixel precision
+  const W2 = W * k;
+  const line = new Uint8Array(W2);
+  const step = Math.max(2, Math.round(H * 0.03));
+  const px = (x, y) => {                              // bilinear sample
+    if (x < 0 || y < 0 || x > W - 1 || y > H - 1) return 255;
+    const x0 = x | 0, y0 = y | 0, x1 = Math.min(W - 1, x0 + 1), y1 = Math.min(H - 1, y0 + 1), fx = x - x0, fy = y - y0;
+    const a = gray[y0 * W + x0] * (1 - fx) + gray[y0 * W + x1] * fx;
+    const b = gray[y1 * W + x0] * (1 - fx) + gray[y1 * W + x1] * fx;
+    return a * (1 - fy) + b * fy;
+  };
+  for (const sl of slopes) {
+    const span = Math.abs(sl) * W;                    // vertical travel of a slanted line
+    for (let y = 2 - Math.min(0, sl * W); y < H - 2 - Math.max(0, sl * W) + span; y += step) {
+      for (let X = 0; X < W2; X++) {
+        const x = (X + 0.5) / k - 0.5;
+        const yy = y + (x - W / 2) * sl;
+        line[X] = (px(x, yy - 1) + px(x, yy) + px(x, yy + 1)) / 3;
+      }
+      for (const mode of ["mid", "adapt", "lo", "hi"]) {
+        const t = c128FromRow(line, W2, mode, k);
+        if (t) return t;
+      }
+    }
+  }
+  return null;
+}
+
+
+  // ---- Code 128 decoder (end)
+
   async function makeReader() {
     let bd = null;
     if ("BarcodeDetector" in window) {
@@ -1382,7 +1550,7 @@
     const canvas = document.createElement("canvas");
     let zx = null;
     let tick = 0;
-    const stats = { bd: bd ? "آماده" : "ندارد", bdN: 0, bdErr: "", zxN: 0, zxErr: "", zxMiss: 0 };
+    const stats = { bd: bd ? "آماده" : "ندارد", bdN: 0, bdErr: "", zxN: 0, zxErr: "", zxMiss: 0, ownN: 0 };
 
     function drawTo(src, maxW, blur) {
       const w = src.videoWidth || src.naturalWidth || src.width;
@@ -1399,6 +1567,19 @@
       ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
       try { ctx.filter = "none"; } catch (e) {}
       return ctx;
+    }
+
+    // رمزگشای اختصاصی Code 128 (مخصوص لیبل‌های چاپی با خطوط موییِ ریز)
+    function ownDecode(slopes) {
+      try {
+        const W = canvas.width, H = canvas.height;
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
+        const d = ctx.getImageData(0, 0, W, H).data;
+        const g = new Uint8Array(W * H);
+        for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+        stats.ownN++;
+        return c128Decode(g, W, H, slopes);
+      } catch (e) { return null; }
     }
 
     // ZXing روی canvas فعلی؛ regions: ناحیه‌ها به صورت نسبت (x,y,w,h)
@@ -1455,14 +1636,18 @@
           try { stats.bdN++; const r = await bd.detect(src); if (r.length) return { code: r[0].rawValue }; }
           catch (e) { err = e; stats.bdErr = (e.name || "") + ": " + (e.message || ""); }
         }
-        const variants = [[1920, 0], [1280, 0], [960, 0], [1920, 1.5], [1280, 1]];
+        const variants = [[1920, 0], [1280, 0], [3840, 0], [1920, 0], [1280, 0], [960, 0], [1920, 1.5]];
         const [mw, bl] = variants[tick++ % variants.length];
         if (drawTo(src, mw, bl)) {
+          const o = ownDecode([0, 0.05, -0.05]);
+          if (o) return { code: o };
           if (bd) {
             try { const r = await bd.detect(canvas); if (r.length) return { code: r[0].rawValue }; } catch (e) { err = e; }
           }
-          const t = zxingCanvas([[0.03, 0.1, 0.94, 0.6], [0, 0, 1, 1]]);
-          if (t) return { code: t };
+          if (tick % 3 === 0) {
+            const t = zxingCanvas([[0.03, 0.1, 0.94, 0.6], [0, 0, 1, 1]]);
+            if (t) return { code: t };
+          }
         }
         return { code: null, err };
       },
@@ -1472,6 +1657,8 @@
         for (const [maxW, bl] of [[4000, 0], [2000, 0], [1400, 0], [1000, 0], [2000, 1.5], [1400, 1]]) {
           const ctx = drawTo(src, maxW, bl);
           if (!ctx) continue;
+          const o = ownDecode([0, 0.05, -0.05, 0.1, -0.1, 0.17, -0.17]);
+          if (o) return { code: o };
           if (bd) {
             try { const r = await bd.detect(canvas); if (r.length) return { code: r[0].rawValue }; } catch (e) { err = e; }
           }
@@ -1573,7 +1760,7 @@
     const st = scan.reader.stats;
     el.textContent = `BD: ${st.bd} (${st.bdN})${st.bdErr ? " خطا: " + st.bdErr : ""}\n` +
       `ZX: ${scan.reader.zxLoaded() ? "لود شد" : "لود نشد"} (${st.zxN}, ناموفق ${st.zxMiss})${st.zxErr ? " خطا: " + st.zxErr : ""}` +
-      (scan.loopErr ? `\nحلقه: ${scan.loopErr}` : "");
+      `\nOWN: ${st.ownN}` + (scan.loopErr ? `\nحلقه: ${scan.loopErr}` : "");
   }
 
   async function scanTick() {
