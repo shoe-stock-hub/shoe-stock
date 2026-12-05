@@ -1380,7 +1380,23 @@
 
     const canvas = document.createElement("canvas");
     let zx = null;
-    const zxing = src => {
+    let tick = 0;
+
+    function drawTo(src, maxW) {
+      const w = src.videoWidth || src.naturalWidth || src.width;
+      const h = src.videoHeight || src.naturalHeight || src.height;
+      if (!w || !h) return null;
+      const k = Math.min(1, maxW / w);
+      canvas.width = Math.round(w * k);
+      canvas.height = Math.round(h * k);
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+      return ctx;
+    }
+
+    // ZXing روی canvas فعلی؛ regions: ناحیه‌ها به صورت نسبت (x,y,w,h)
+    function zxingCanvas(regions) {
       const Z = window.ZXing;
       if (!Z) return null;
       if (!zx) {
@@ -1388,28 +1404,19 @@
         const hints = new Map();
         const fm = Z.BarcodeFormat;
         hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,
-          [fm.CODE_128, fm.CODE_39, fm.CODE_93, fm.EAN_13, fm.EAN_8, fm.UPC_A, fm.UPC_E, fm.ITF, fm.CODABAR].filter(Boolean));
+          [fm.EAN_13, fm.EAN_8, fm.UPC_A, fm.UPC_E, fm.CODE_128, fm.CODE_39, fm.CODE_93, fm.ITF, fm.CODABAR].filter(Boolean));
         hints.set(Z.DecodeHintType.TRY_HARDER, true);
         reader.setHints(hints);
         zx = reader;
       }
-      const w = src.videoWidth || src.naturalWidth || src.width;
-      const hgt = src.videoHeight || src.naturalHeight || src.height;
-      if (!w || !hgt) return null;
-      const k = Math.min(1, 2000 / w);
-      const W = Math.round(w * k), H = Math.round(hgt * k);
-      const ctx = (canvas.width = W, canvas.height = H, canvas.getContext("2d", { willReadFrequently: true }));
-      if (!ctx) return null;
-      ctx.drawImage(src, 0, 0, W, H);
-      // اول ناحیه‌ی وسط تصویر (جایی که بارکد را می‌گیری)، بعد کل تصویر
-      const regions = [
-        [Math.round(W * 0.05), Math.round(H * 0.15), Math.round(W * 0.9), Math.round(H * 0.55)],
-        [0, 0, W, H]
-      ];
-      for (const [rx, ry, rw, rh] of regions) {
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const W = canvas.width, H = canvas.height;
+      for (const [fx, fy, fw, fh] of regions) {
+        const rx = Math.round(W * fx), ry = Math.round(H * fy);
+        const rw = Math.max(1, Math.round(W * fw)), rh = Math.max(1, Math.round(H * fh));
         let img;
         try { img = ctx.getImageData(rx, ry, rw, rh); } catch (e) { continue; }
-        // تبدیل واقعی RGBA به خاکستری (آرایه‌ی rw*rh)؛ RGBLuminanceSource خودش RGBA را تبدیل نمی‌کند
+        // تبدیل واقعی RGBA به خاکستری (آرایه‌ی rw*rh)
         const gray = new Uint8ClampedArray(rw * rh);
         const d = img.data;
         for (let i = 0, j = 0; j < gray.length; i += 4, j++) {
@@ -1419,20 +1426,42 @@
         for (const Bin of [Z.HybridBinarizer, Z.GlobalHistogramBinarizer]) {
           if (!Bin) continue;
           try { return zx.decode(new Z.BinaryBitmap(new Bin(lum))).getText(); }
-          catch (e) { /* در این فریم پیدا نشد */ }
+          catch (e) { /* پیدا نشد */ }
         }
       }
       return null;
-    };
+    }
+
     return {
       engine: bd ? "BarcodeDetector + ZXing" : "ZXing",
+      // فریم زنده‌ی دوربین: با دقت کامل؛ ZXing فقط هر چند فریم یک بار چون سنگین است
       async read(src) {
         let err = null;
         if (bd) {
           try { const r = await bd.detect(src); if (r.length) return { code: r[0].rawValue }; } catch (e) { err = e; }
         }
-        const t = zxing(src);
-        return t ? { code: t } : { code: null, err };
+        tick++;
+        if (!bd || tick % 3 === 0) {
+          if (drawTo(src, 3840)) {
+            const t = zxingCanvas([[0.05, 0.15, 0.9, 0.55], [0, 0, 1, 1]]);
+            if (t) return { code: t };
+          }
+        }
+        return { code: null, err };
+      },
+      // عکس ثابت: چند مقیاس و چند ناحیه را امتحان می‌کند
+      async readPhoto(src) {
+        let err = null;
+        for (const maxW of [4000, 2600, 1700, 1100]) {
+          const ctx = drawTo(src, maxW);
+          if (!ctx) continue;
+          if (bd) {
+            try { const r = await bd.detect(canvas); if (r.length) return { code: r[0].rawValue }; } catch (e) { err = e; }
+          }
+          const t = zxingCanvas([[0, 0, 1, 1], [0.1, 0.2, 0.8, 0.6], [0, 0, 1, 0.5], [0, 0.5, 1, 0.5]]);
+          if (t) return { code: t };
+        }
+        return { code: null, err };
       }
     };
   }
@@ -1477,7 +1506,7 @@
       let stream;
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 3840 }, height: { ideal: 2160 } },
           audio: false
         });
       } catch (e) {
@@ -1511,7 +1540,7 @@
 
       scan = { stream, track, reader, video, onCode, continuous, running: true, paused: false, last: "", lastAt: 0, errCount: 0, photoPending: false };
       setupScanControls(track);
-      $("scanMsg").textContent = `${hint} — دوربین آماده است؛ بارکد را داخل کادر نگه دار`;
+      $("scanMsg").textContent = `${hint} — ${video.videoWidth}×${video.videoHeight} · ${reader.engine}`;
       $("scanPhoto").hidden = false;
       $("scanner").hidden = false;
       document.body.style.overflow = "hidden";
@@ -1555,7 +1584,7 @@
     $("scanMsg").textContent = "در حال خواندن عکس…";
     try {
       const bmp = await createImageBitmap(file);
-      const r = await scan.reader.read(bmp);
+      const r = await scan.reader.readPhoto(bmp);
       if (bmp.close) bmp.close();
       if (!scan) return;
       if (r.code) { scan.last = ""; scan.lastAt = 0; handleScanned(r.code); }
