@@ -419,6 +419,7 @@
   <button class="btn scan-photo" id="scanPhoto" type="button">📷 عکس بگیر (برای بارکد ریز)</button>
   <input type="file" id="scanFile" accept="image/*" capture="environment" hidden>
   <div class="scan-pick" id="scanPick" hidden></div>
+  <pre id="scanDbg" style="position:absolute;inset-inline:14px;top:calc(76px + env(safe-area-inset-top));margin:0;padding:6px 8px;border-radius:8px;background:rgba(0,0,0,.6);color:#9fe;font:11px/1.5 monospace;direction:ltr;text-align:left;white-space:pre-wrap;pointer-events:none"></pre>
   <div class="scan-msg" id="scanMsg" role="status"></div>
 </div>
 
@@ -1381,6 +1382,7 @@
     const canvas = document.createElement("canvas");
     let zx = null;
     let tick = 0;
+    const stats = { bd: bd ? "آماده" : "ندارد", bdN: 0, bdErr: "", zxN: 0, zxErr: "", zxMiss: 0 };
 
     function drawTo(src, maxW) {
       const w = src.videoWidth || src.naturalWidth || src.width;
@@ -1422,23 +1424,31 @@
         for (let i = 0, j = 0; j < gray.length; i += 4, j++) {
           gray[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
         }
-        const lum = new Z.RGBLuminanceSource(gray, rw, rh);
+        let lum;
+        try { lum = new Z.RGBLuminanceSource(gray, rw, rh); }
+        catch (e) { stats.zxErr = "lum: " + (e.message || e.name); continue; }
         for (const Bin of [Z.HybridBinarizer, Z.GlobalHistogramBinarizer]) {
           if (!Bin) continue;
-          try { return zx.decode(new Z.BinaryBitmap(new Bin(lum))).getText(); }
-          catch (e) { /* پیدا نشد */ }
+          try { stats.zxN++; return zx.decode(new Z.BinaryBitmap(new Bin(lum))).getText(); }
+          catch (e) {
+            if (e && e.name && !/NotFound|Checksum|Format/i.test(e.name)) stats.zxErr = e.name + ": " + (e.message || "");
+            else stats.zxMiss++;
+          }
         }
       }
       return null;
     }
 
     return {
+      stats,
+      zxLoaded: () => !!window.ZXing,
       engine: bd ? "BarcodeDetector + ZXing" : "ZXing",
       // فریم زنده‌ی دوربین: با دقت کامل؛ ZXing فقط هر چند فریم یک بار چون سنگین است
       async read(src) {
         let err = null;
         if (bd) {
-          try { const r = await bd.detect(src); if (r.length) return { code: r[0].rawValue }; } catch (e) { err = e; }
+          try { stats.bdN++; const r = await bd.detect(src); if (r.length) return { code: r[0].rawValue }; }
+          catch (e) { err = e; stats.bdErr = (e.name || "") + ": " + (e.message || ""); }
         }
         tick++;
         if (!bd || tick % 3 === 0) {
@@ -1550,16 +1560,30 @@
     }
   }
 
+  function showDbg() {
+    const el = $("scanDbg");
+    if (!el || !scan) return;
+    const st = scan.reader.stats;
+    el.textContent = `BD: ${st.bd} (${st.bdN})${st.bdErr ? " خطا: " + st.bdErr : ""}\n` +
+      `ZX: ${scan.reader.zxLoaded() ? "لود شد" : "لود نشد"} (${st.zxN}, ناموفق ${st.zxMiss})${st.zxErr ? " خطا: " + st.zxErr : ""}` +
+      (scan.loopErr ? `\nحلقه: ${scan.loopErr}` : "");
+  }
+
   async function scanTick() {
     if (!scan || !scan.running) return;
-    if (!scan.paused && scan.video.readyState >= 2) {
-      const r = await scan.reader.read(scan.video);
-      if (scan && r.code) handleScanned(r.code);
-      else if (scan && r.err) {
-        scan.errCount += 1;
-        if (scan.errCount === 8) $("scanMsg").textContent = "خطای اسکن: " + (r.err.message || r.err.name);
+    try {
+      if (!scan.paused && scan.video.readyState >= 2) {
+        const r = await scan.reader.read(scan.video);
+        if (scan && r.code) handleScanned(r.code);
+        else if (scan && r.err) {
+          scan.errCount += 1;
+          if (scan.errCount === 8) $("scanMsg").textContent = "خطای اسکن: " + (r.err.message || r.err.name);
+        }
       }
+    } catch (e) {
+      if (scan) scan.loopErr = (e && (e.name + ": " + e.message)) || String(e);
     }
+    if (scan) showDbg();
     if (scan && scan.running) setTimeout(scanTick, 120);
   }
 
