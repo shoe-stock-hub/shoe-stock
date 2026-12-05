@@ -1384,7 +1384,7 @@
     let tick = 0;
     const stats = { bd: bd ? "آماده" : "ندارد", bdN: 0, bdErr: "", zxN: 0, zxErr: "", zxMiss: 0 };
 
-    function drawTo(src, maxW) {
+    function drawTo(src, maxW, blur) {
       const w = src.videoWidth || src.naturalWidth || src.width;
       const h = src.videoHeight || src.naturalHeight || src.height;
       if (!w || !h) return null;
@@ -1393,7 +1393,11 @@
       canvas.height = Math.round(h * k);
       const ctx = canvas.getContext("2d", { willReadFrequently: true });
       if (!ctx) return null;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      try { ctx.filter = blur ? `blur(${blur}px)` : "none"; } catch (e) { /* پشتیبانی نمی‌شود */ }
       ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
+      try { ctx.filter = "none"; } catch (e) {}
       return ctx;
     }
 
@@ -1431,8 +1435,8 @@
           if (!Bin) continue;
           try { stats.zxN++; return zx.decode(new Z.BinaryBitmap(new Bin(lum))).getText(); }
           catch (e) {
-            if (e && e.name && !/NotFound|Checksum|Format/i.test(e.name)) stats.zxErr = e.name + ": " + (e.message || "");
-            else stats.zxMiss++;
+            if (e && /No MultiFormat|NotFound|Checksum|Format|not found/i.test((e.name || "") + " " + (e.message || ""))) stats.zxMiss++;
+            else stats.zxErr = (e && (e.name + ": " + e.message)) || String(e);
           }
         }
       }
@@ -1443,27 +1447,30 @@
       stats,
       zxLoaded: () => !!window.ZXing,
       engine: bd ? "BarcodeDetector + ZXing" : "ZXing",
-      // فریم زنده‌ی دوربین: با دقت کامل؛ ZXing فقط هر چند فریم یک بار چون سنگین است
+      // فریم زنده‌ی دوربین. لیبل‌های چاپی ریز روی تصویر خام خوانده نمی‌شوند ولی بعد از کوچک کردن/کمی محو کردن
+      // (که خطوط مویی چاپ را از بین می‌برد) خوانده می‌شوند؛ پس هر فریم یک نسخه‌ی پیش‌پردازش‌شده هم امتحان می‌شود.
       async read(src) {
         let err = null;
         if (bd) {
           try { stats.bdN++; const r = await bd.detect(src); if (r.length) return { code: r[0].rawValue }; }
           catch (e) { err = e; stats.bdErr = (e.name || "") + ": " + (e.message || ""); }
         }
-        tick++;
-        if (!bd || tick % 3 === 0) {
-          if (drawTo(src, 3840)) {
-            const t = zxingCanvas([[0.05, 0.15, 0.9, 0.55], [0, 0, 1, 1]]);
-            if (t) return { code: t };
+        const variants = [[1920, 0], [1280, 0], [960, 0], [1920, 1.5], [1280, 1]];
+        const [mw, bl] = variants[tick++ % variants.length];
+        if (drawTo(src, mw, bl)) {
+          if (bd) {
+            try { const r = await bd.detect(canvas); if (r.length) return { code: r[0].rawValue }; } catch (e) { err = e; }
           }
+          const t = zxingCanvas([[0.03, 0.1, 0.94, 0.6], [0, 0, 1, 1]]);
+          if (t) return { code: t };
         }
         return { code: null, err };
       },
-      // عکس ثابت: چند مقیاس و چند ناحیه را امتحان می‌کند
+      // عکس ثابت: چند مقیاس، با و بدون محو کردن
       async readPhoto(src) {
         let err = null;
-        for (const maxW of [4000, 2600, 1700, 1100]) {
-          const ctx = drawTo(src, maxW);
+        for (const [maxW, bl] of [[4000, 0], [2000, 0], [1400, 0], [1000, 0], [2000, 1.5], [1400, 1]]) {
+          const ctx = drawTo(src, maxW, bl);
           if (!ctx) continue;
           if (bd) {
             try { const r = await bd.detect(canvas); if (r.length) return { code: r[0].rawValue }; } catch (e) { err = e; }
