@@ -1332,16 +1332,30 @@
   let scanOpening = false;
   let zxingLoading = null;
 
+  const ZXING_URLS = [
+    "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js",
+    "https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js",
+    "https://cdnjs.cloudflare.com/ajax/libs/zxing-library/0.21.3/index.min.js"
+  ];
   function loadZXing() {
     if (window.ZXing) return Promise.resolve();
     if (!zxingLoading) {
-      zxingLoading = new Promise((resolve, reject) => {
-        const el = document.createElement("script");
-        el.src = "https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js";
-        el.onload = resolve;
-        el.onerror = () => { zxingLoading = null; reject(new Error("zxing load failed")); };
-        document.head.append(el);
-      });
+      zxingLoading = (async () => {
+        for (const url of ZXING_URLS) {
+          try {
+            await new Promise((resolve, reject) => {
+              const el = document.createElement("script");
+              el.src = url;
+              el.onload = resolve;
+              el.onerror = () => { el.remove(); reject(new Error("load failed")); };
+              document.head.append(el);
+            });
+            if (window.ZXing) return;
+          } catch (e) { /* آدرس بعدی */ }
+        }
+        zxingLoading = null;
+        throw new Error("zxing load failed");
+      })();
     }
     return zxingLoading;
   }
@@ -1382,23 +1396,33 @@
       const w = src.videoWidth || src.naturalWidth || src.width;
       const hgt = src.videoHeight || src.naturalHeight || src.height;
       if (!w || !hgt) return null;
-      const k = Math.min(1, 2000 / w);        // عکس خیلی بزرگ را کوچک می‌کنیم تا کند نشود
-      canvas.width = Math.round(w * k);
-      canvas.height = Math.round(hgt * k);
-      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const k = Math.min(1, 2000 / w);
+      const W = Math.round(w * k), H = Math.round(hgt * k);
+      const ctx = (canvas.width = W, canvas.height = H, canvas.getContext("2d", { willReadFrequently: true }));
       if (!ctx) return null;
-      ctx.drawImage(src, 0, 0, canvas.width, canvas.height);
-      try {
-        // RGBLuminanceSource جزو خود @zxing/library است؛
-        // HTMLCanvasElementLuminanceSource در این بسته وجود ندارد.
-        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const luminance = new Z.RGBLuminanceSource(pixels.data, canvas.width, canvas.height);
-        const bitmap = new Z.BinaryBitmap(new Z.HybridBinarizer(luminance));
-        return zx.decode(bitmap).getText();
-      } catch (e) {
-        // نبودن بارکد در یک فریم طبیعی است؛ فریم بعدی دوباره بررسی می‌شود.
-        return null;
+      ctx.drawImage(src, 0, 0, W, H);
+      // اول ناحیه‌ی وسط تصویر (جایی که بارکد را می‌گیری)، بعد کل تصویر
+      const regions = [
+        [Math.round(W * 0.05), Math.round(H * 0.15), Math.round(W * 0.9), Math.round(H * 0.55)],
+        [0, 0, W, H]
+      ];
+      for (const [rx, ry, rw, rh] of regions) {
+        let img;
+        try { img = ctx.getImageData(rx, ry, rw, rh); } catch (e) { continue; }
+        // تبدیل واقعی RGBA به خاکستری (آرایه‌ی rw*rh)؛ RGBLuminanceSource خودش RGBA را تبدیل نمی‌کند
+        const gray = new Uint8ClampedArray(rw * rh);
+        const d = img.data;
+        for (let i = 0, j = 0; j < gray.length; i += 4, j++) {
+          gray[j] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000;
+        }
+        const lum = new Z.RGBLuminanceSource(gray, rw, rh);
+        for (const Bin of [Z.HybridBinarizer, Z.GlobalHistogramBinarizer]) {
+          if (!Bin) continue;
+          try { return zx.decode(new Z.BinaryBitmap(new Bin(lum))).getText(); }
+          catch (e) { /* در این فریم پیدا نشد */ }
+        }
       }
+      return null;
     };
     return {
       engine: bd ? "BarcodeDetector + ZXing" : "ZXing",
@@ -1421,6 +1445,11 @@
     $("scanZoomIn").hidden = !caps.zoom;
     $("scanZoomOut").hidden = !caps.zoom;
     $("scanTorch").hidden = !caps.torch;
+    if (caps.zoom && caps.zoom.max >= 2) {
+      const z = Math.min(2, caps.zoom.max);
+      scan.zoom = z;
+      track.applyConstraints({ advanced: [{ zoom: z }] }).catch(() => {});
+    }
   }
   async function stepZoom(dir) {
     if (!scan || !scan.zoomCaps) return;
